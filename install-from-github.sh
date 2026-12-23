@@ -199,7 +199,7 @@ replacements = [
     ("آدرس پنل:", "Panel URL:"),
     ("پنل فقط روی 127.0.0.1:8000 گوش می‌دهد. از SSH Tunnel استفاده کنید:", "The panel is listening only on 127.0.0.1:8000. Use an SSH tunnel:"),
     ("سپس http://127.0.0.1:8000 را باز کنید.", "Then open http://127.0.0.1:8000."),
-    ("هیچ License API یا License Center روی این سرور نصب نشد.\n", ""),
+    ("هیچ License API یا License Center روی این سرور نصب نشد.", ""),
     ("گزارش نصب:", "Installation log:"),
 ]
 for old, new in replacements:
