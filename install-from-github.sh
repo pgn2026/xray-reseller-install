@@ -177,6 +177,27 @@ elif upgrade_new not in upgrade_text:
         raise SystemExit("Unable to locate the upgrade CSP style-src rule.")
 
 install_path.write_text(install_text, encoding="utf-8")
+nginx_marker = "  PY_NGINX\\n  cat > /etc/nginx/conf.d/xray-reseller-rate-limit.conf"
+nginx_injected = """  PY_NGINX
+  python3 - "$NGINX_SITE" <<'PY_FONT_NGINX'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+old = "style-src 'self' 'unsafe-inline'; img-src"
+new = "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src"
+if old in text:
+    text = text.replace(old, new)
+elif new not in text and "Content-Security-Policy" in text:
+    raise SystemExit("Unable to update the existing Nginx font policy.")
+p.write_text(text, encoding="utf-8")
+PY_FONT_NGINX
+  cat > /etc/nginx/conf.d/xray-reseller-rate-limit.conf"""
+if nginx_marker in upgrade_text:
+    upgrade_text = upgrade_text.replace(nginx_marker, nginx_injected, 1)
+elif "PY_FONT_NGINX" not in upgrade_text:
+    raise SystemExit("Unable to add the existing Nginx font policy update.")
+
 upgrade_path.write_text(upgrade_text, encoding="utf-8")
 PY_FONT
   bash -n "$PACKAGE_DIR/install.sh" || fail "Installer syntax validation failed."
