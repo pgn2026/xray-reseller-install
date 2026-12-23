@@ -8,8 +8,8 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 [[ "$EUID" -eq 0 ]] || fail "Run as root: sudo bash install-from-github.sh OWNER REPO [BRANCH]"
 
-OWNER="${1:-}"
-REPO="${2:-}"
+OWNER="${1:-pgn2026}"
+REPO="${2:-xray-reseller-install}"
 REF="${3:-main}"
 [[ "$OWNER" =~ ^[A-Za-z0-9-]{1,39}$ && "$OWNER" != -* && "$OWNER" != *- ]] || fail "Invalid GitHub owner."
 [[ "$REPO" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || fail "Invalid GitHub repository name."
