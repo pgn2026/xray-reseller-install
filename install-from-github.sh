@@ -148,60 +148,64 @@ download_and_verify_package() {
 }
 
 patch_vazirmatn_csp() {
-  python3 - "$PACKAGE_DIR/install.sh" "$PACKAGE_DIR/upgrade.sh" <<'PY_FONT'
+  python3 - "$PACKAGE_DIR/install.sh" <<'PY_FONT'
 from pathlib import Path
 import sys
 
-install_path, upgrade_path = map(Path, sys.argv[1:])
-install_old = "style-src 'self' 'unsafe-inline'; img-src"
-install_new = "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src"
-upgrade_old = r"style-src \'self\' \'unsafe-inline\'; img-src"
-upgrade_new = r"style-src \'self\' \'unsafe-inline\' https://fonts.googleapis.com; font-src \'self\' https://fonts.gstatic.com data:; img-src"
-
-install_text = install_path.read_text(encoding="utf-8")
-if install_old in install_text:
-    install_text = install_text.replace(install_old, install_new)
-elif install_new not in install_text:
-    raise SystemExit("Unable to locate the installer CSP style-src rule.")
-
-upgrade_text = upgrade_path.read_text(encoding="utf-8")
-if upgrade_old in upgrade_text:
-    upgrade_text = upgrade_text.replace(upgrade_old, upgrade_new)
-elif upgrade_new not in upgrade_text:
-    # Some shell/package revisions store the same CSP without escaped quotes.
-    plain_old = "style-src 'self' 'unsafe-inline'; img-src"
-    plain_new = "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src"
-    if plain_old in upgrade_text:
-        upgrade_text = upgrade_text.replace(plain_old, plain_new)
-    else:
-        raise SystemExit("Unable to locate the upgrade CSP style-src rule.")
-
-install_path.write_text(install_text, encoding="utf-8")
-nginx_marker = "  PY_NGINX" + chr(10) + "  cat > /etc/nginx/conf.d/xray-reseller-rate-limit.conf"
-nginx_injected = """  PY_NGINX
-  python3 - "$NGINX_SITE" <<'PY_FONT_NGINX'
-from pathlib import Path
-import sys
-p = Path(sys.argv[1])
-text = p.read_text(encoding="utf-8")
+path = Path(sys.argv[1])
+source = path.read_text(encoding="utf-8")
 old = "style-src 'self' 'unsafe-inline'; img-src"
 new = "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src"
-if old in text:
-    text = text.replace(old, new)
-elif new not in text and "Content-Security-Policy" in text:
-    raise SystemExit("Unable to update the existing Nginx font policy.")
-p.write_text(text, encoding="utf-8")
-PY_FONT_NGINX
-  cat > /etc/nginx/conf.d/xray-reseller-rate-limit.conf"""
-if nginx_marker in upgrade_text:
-    upgrade_text = upgrade_text.replace(nginx_marker, nginx_injected, 1)
-elif "PY_FONT_NGINX" not in upgrade_text:
-    raise SystemExit("Unable to add the existing Nginx font policy update.")
 
-upgrade_path.write_text(upgrade_text, encoding="utf-8")
+if old in source:
+    source = source.replace(old, new)
+elif new not in source:
+    raise SystemExit("Unable to locate the installer Content-Security-Policy rule.")
+
+path.write_text(source, encoding="utf-8")
 PY_FONT
   bash -n "$PACKAGE_DIR/install.sh" || fail "Installer syntax validation failed."
-  bash -n "$PACKAGE_DIR/upgrade.sh" || fail "Upgrade script syntax validation failed."
+}
+
+patch_installed_nginx_csp() {
+  [[ -f "$NGINX_SITE" ]] || {
+    printf '\nNo reseller Nginx site was found; no Nginx font policy needed.\n'
+    return 0
+  }
+
+  local backup_file
+  backup_file="${NGINX_SITE}.bak-font-$(date -u +%Y%m%d-%H%M%S)"
+  cp -a "$NGINX_SITE" "$backup_file"
+
+  if ! python3 - "$NGINX_SITE" <<'PY_FONT_NGINX'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+source = path.read_text(encoding="utf-8")
+old = "style-src 'self' 'unsafe-inline'; img-src"
+new = "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src"
+
+if old in source:
+    source = source.replace(old, new)
+elif new not in source:
+    raise SystemExit("The reseller Nginx Content-Security-Policy rule was not recognized.")
+
+path.write_text(source, encoding="utf-8")
+PY_FONT_NGINX
+  then
+    cp -a "$backup_file" "$NGINX_SITE"
+    fail "Could not safely update the reseller Nginx font policy. Original config restored."
+  fi
+
+  if nginx -t; then
+    systemctl reload nginx
+    printf '\nVazirmatn font policy applied to the reseller Nginx site.\n'
+  else
+    cp -a "$backup_file" "$NGINX_SITE"
+    nginx -t >/dev/null 2>&1 || true
+    fail "Nginx validation failed. Original site configuration restored."
+  fi
 }
 
 make_install_prompts_english() {
@@ -291,6 +295,7 @@ case "$ACTION" in
     sha256sum "$TMP_DIR/$ZIP_NAME"
     printf '\nStarting the safe update. Existing SQLite data and credentials will be backed up and preserved.\n\n'
     bash "$PACKAGE_DIR/upgrade.sh"
+    patch_installed_nginx_csp
     ;;
   uninstall)
     uninstall_xray_reseller
