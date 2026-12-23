@@ -106,7 +106,6 @@ uninstall_xray_reseller() {
 
   printf '\nXray Reseller has been uninstalled.\n'
   printf 'System packages, shared Nginx installation, and Certbot certificates were left untouched.\n'
-  printf 'The central License API and License Center were not changed.\n'
 }
 
 prepare_download_tools() {
