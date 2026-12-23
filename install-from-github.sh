@@ -198,7 +198,7 @@ replacements = [
     ("دیتابیس خام:", "Database:"),
     ("سرویس:", "Service:"),
     ("گزارش:", "Logs:"),
-    ("تنظیمات اتصال License API را بعداً داخل پنل از بخش لایسنس وارد کنید.", "Enter your License API connection details later in the panel's License section."),
+    ("تنظیمات اتصال License API را بعداً داخل پنل از بخش لایسنس وارد کنید.", "Enter the License API connection details later in the panel under License."),
     ("آدرس پنل:", "Panel URL:"),
     ("پنل فقط روی 127.0.0.1:8000 گوش می‌دهد. از SSH Tunnel استفاده کنید:", "The panel is listening only on 127.0.0.1:8000. Use an SSH tunnel:"),
     ("سپس http://127.0.0.1:8000 را باز کنید.", "Then open http://127.0.0.1:8000."),
@@ -211,6 +211,7 @@ if any("\u0600" <= char <= "\u06ff" for char in source):
     raise SystemExit("The installer still contains non-English text. Refusing to continue.")
 path.write_text(source, encoding="utf-8")
 PY_ENGLISH
+  bash -n "$INSTALL_SCRIPT" || fail "The translated installer failed Bash syntax validation. No installation was started."
 }
 
 show_menu
