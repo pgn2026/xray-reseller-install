@@ -155,8 +155,8 @@ import sys
 install_path, upgrade_path = map(Path, sys.argv[1:])
 install_old = "style-src 'self' 'unsafe-inline'; img-src"
 install_new = "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src"
-upgrade_old = r"style-src \'self\\' \\'unsafe-inline\\'; img-src"
-upgrade_new = r"style-src \'self\\' \\'unsafe-inline\\' https://fonts.googleapis.com; font-src \\'self\\' https://fonts.gstatic.com data:; img-src"
+upgrade_old = r"style-src \'self\' \'unsafe-inline\'; img-src"
+upgrade_new = r"style-src \'self\' \'unsafe-inline\' https://fonts.googleapis.com; font-src \'self\' https://fonts.gstatic.com data:; img-src"
 
 install_text = install_path.read_text(encoding="utf-8")
 if install_old in install_text:
