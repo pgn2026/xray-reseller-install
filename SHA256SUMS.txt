@@ -1,1 +1,1 @@
-68837562c52c7ebac1da9d60fbde1a283de1aaff716e6d0d71e52e1b39f66e07  xray-reseller-ubuntu-v1.1.0.zip
+326fb8e9dcb3fcc449866a1057c9309c8adb976edeb73d8a56334e705b188757  xray-reseller-ubuntu-v1.1.0.zip
