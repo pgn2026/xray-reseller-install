@@ -147,6 +147,42 @@ download_and_verify_package() {
   [[ -f "$PACKAGE_DIR/payload/xray-reseller/backend/main.py" ]] || fail "Reseller backend is missing."
 }
 
+patch_vazirmatn_csp() {
+  python3 - "$PACKAGE_DIR/install.sh" "$PACKAGE_DIR/upgrade.sh" <<'PY_FONT'
+from pathlib import Path
+import sys
+
+install_path, upgrade_path = map(Path, sys.argv[1:])
+install_old = "style-src 'self' 'unsafe-inline'; img-src"
+install_new = "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src"
+upgrade_old = r"style-src \\'self\\' \\'unsafe-inline\\'; img-src"
+upgrade_new = r"style-src \\'self\\' \\'unsafe-inline\\' https://fonts.googleapis.com; font-src \\'self\\' https://fonts.gstatic.com data:; img-src"
+
+install_text = install_path.read_text(encoding="utf-8")
+if install_old in install_text:
+    install_text = install_text.replace(install_old, install_new)
+elif install_new not in install_text:
+    raise SystemExit("Unable to locate the installer CSP style-src rule.")
+
+upgrade_text = upgrade_path.read_text(encoding="utf-8")
+if upgrade_old in upgrade_text:
+    upgrade_text = upgrade_text.replace(upgrade_old, upgrade_new)
+elif upgrade_new not in upgrade_text:
+    # Some shell/package revisions store the same CSP without escaped quotes.
+    plain_old = "style-src 'self' 'unsafe-inline'; img-src"
+    plain_new = "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src"
+    if plain_old in upgrade_text:
+        upgrade_text = upgrade_text.replace(plain_old, plain_new)
+    else:
+        raise SystemExit("Unable to locate the upgrade CSP style-src rule.")
+
+install_path.write_text(install_text, encoding="utf-8")
+upgrade_path.write_text(upgrade_text, encoding="utf-8")
+PY_FONT
+  bash -n "$PACKAGE_DIR/install.sh" || fail "Installer syntax validation failed."
+  bash -n "$PACKAGE_DIR/upgrade.sh" || fail "Upgrade script syntax validation failed."
+}
+
 make_install_prompts_english() {
   python3 - "$INSTALL_SCRIPT" <<'PY_ENGLISH'
 from pathlib import Path
@@ -217,6 +253,7 @@ show_menu
 case "$ACTION" in
   install)
     download_and_verify_package
+    patch_vazirmatn_csp
     make_install_prompts_english
     printf '\nVerified package SHA256:\n'
     sha256sum "$TMP_DIR/$ZIP_NAME"
@@ -227,6 +264,7 @@ case "$ACTION" in
   update)
     [[ -d "$APP_DIR" && -f "$DATA_DIR/xray_reseller.db" ]] || fail "No existing Xray Reseller installation was found. Choose Install for a fresh installation."
     download_and_verify_package
+    patch_vazirmatn_csp
     [[ -f "$PACKAGE_DIR/upgrade.sh" ]] || fail "upgrade.sh not found inside the package."
     printf '\nVerified package SHA256:\n'
     sha256sum "$TMP_DIR/$ZIP_NAME"
