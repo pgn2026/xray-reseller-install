@@ -177,7 +177,7 @@ elif upgrade_new not in upgrade_text:
         raise SystemExit("Unable to locate the upgrade CSP style-src rule.")
 
 install_path.write_text(install_text, encoding="utf-8")
-nginx_marker = "  PY_NGINX\\n  cat > /etc/nginx/conf.d/xray-reseller-rate-limit.conf"
+nginx_marker = "  PY_NGINX" + chr(10) + "  cat > /etc/nginx/conf.d/xray-reseller-rate-limit.conf"
 nginx_injected = """  PY_NGINX
   python3 - "$NGINX_SITE" <<'PY_FONT_NGINX'
 from pathlib import Path
