@@ -148,23 +148,42 @@ download_and_verify_package() {
 }
 
 patch_vazirmatn_csp() {
-  python3 - "$PACKAGE_DIR/install.sh" <<'PY_FONT'
+  python3 - "$PACKAGE_DIR/install.sh" "$PACKAGE_DIR/upgrade.sh" <<'PY_FONT'
 from pathlib import Path
 import sys
 
-path = Path(sys.argv[1])
-source = path.read_text(encoding="utf-8")
-old = "style-src 'self' 'unsafe-inline'; img-src"
-new = "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src"
+install_path, upgrade_path = map(Path, sys.argv[1:])
+old_csp = "style-src 'self' 'unsafe-inline'; img-src"
+new_csp = "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src"
 
-if old in source:
-    source = source.replace(old, new)
-elif new not in source:
+install_text = install_path.read_text(encoding="utf-8")
+if old_csp in install_text:
+    install_text = install_text.replace(old_csp, new_csp)
+elif new_csp not in install_text:
     raise SystemExit("Unable to locate the installer Content-Security-Policy rule.")
+install_path.write_text(install_text, encoding="utf-8")
 
-path.write_text(source, encoding="utf-8")
+upgrade_text = upgrade_path.read_text(encoding="utf-8")
+old_mode = r'find "$APP_DIR" -type f -exec chmod 0644 {} \;'
+new_mode = r'find "$APP_DIR" -path "$APP_DIR/.venv" -prune -o -type f -exec chmod 0644 {} \;'
+if old_mode in upgrade_text:
+    upgrade_text = upgrade_text.replace(old_mode, new_mode, 1)
+elif new_mode not in upgrade_text:
+    raise SystemExit("Unable to locate the upgrade file-permission rule.")
+
+launcher_fix = '[[ ! -f "$APP_DIR/.venv/bin/uvicorn" ]] || chmod 0755 "$APP_DIR/.venv/bin/uvicorn"'
+if launcher_fix not in upgrade_text:
+    anchor = 'find "$APP_DIR" -type f -exec chmod 0644 {} \\;'
+    if anchor not in upgrade_text:
+        anchor = new_mode
+    if anchor not in upgrade_text:
+        raise SystemExit("Unable to locate the upgrade permission section.")
+    upgrade_text = upgrade_text.replace(anchor, anchor + "\\n" + launcher_fix, 1)
+
+upgrade_path.write_text(upgrade_text, encoding="utf-8")
 PY_FONT
   bash -n "$PACKAGE_DIR/install.sh" || fail "Installer syntax validation failed."
+  bash -n "$PACKAGE_DIR/upgrade.sh" || fail "Upgrade script syntax validation failed."
 }
 
 patch_installed_nginx_csp() {
