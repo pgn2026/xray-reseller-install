@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Public GitHub bootstrapper: downloads a fixed package and verifies its SHA256.
+# Public GitHub bootstrapper for Xray Reseller.
+# The bundled archive is downloaded over HTTPS and verified before execution.
+
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
 [[ "$EUID" -eq 0 ]] || fail "Run as root: sudo bash install-from-github.sh OWNER REPO [BRANCH]"
+
 OWNER="${1:-}"
 REPO="${2:-}"
 REF="${3:-main}"
@@ -11,35 +15,222 @@ REF="${3:-main}"
 [[ "$REPO" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || fail "Invalid GitHub repository name."
 [[ "$REF" =~ ^[A-Za-z0-9._-]{1,80}$ ]] || fail "Invalid branch/tag. Use a simple ref such as main."
 
-if ! command -v curl >/dev/null 2>&1 || ! command -v unzip >/dev/null 2>&1; then
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update
-  apt-get install -y ca-certificates curl unzip
-fi
-TMP_DIR="$(mktemp -d /tmp/xray-reseller-github-install.XXXXXX)"
-trap 'rm -rf "$TMP_DIR"' EXIT
-BASE="https://raw.githubusercontent.com/${OWNER}/${REPO}/${REF}"
+APP_DIR="/opt/xray-reseller"
+DATA_DIR="/var/lib/xray-reseller"
+SERVICE_FILE="/etc/systemd/system/xray-reseller.service"
+ENV_FILE="/etc/xray-reseller.env"
+SETUP_TOKEN_FILE="/root/xray-reseller-setup-token.txt"
+NGINX_SITE="/etc/nginx/sites-available/xray-reseller.conf"
+NGINX_ACME_SITE="/etc/nginx/sites-available/xray-reseller-acme.conf"
+NGINX_LIMITS="/etc/nginx/conf.d/xray-reseller-rate-limit.conf"
 ZIP_NAME="xray-reseller-ubuntu-v1.1.0.zip"
-printf '\nDownloading Xray Reseller v1.1.0 from %s/%s (%s)...\n' "$OWNER" "$REPO" "$REF"
-curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
-  "$BASE/$ZIP_NAME" -o "$TMP_DIR/$ZIP_NAME"
-curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
-  "$BASE/SHA256SUMS.txt" -o "$TMP_DIR/SHA256SUMS.txt"
-(
-  cd "$TMP_DIR"
-  grep -F "  $ZIP_NAME" SHA256SUMS.txt >/dev/null || fail "Checksum entry missing for $ZIP_NAME."
-  sha256sum --check --status SHA256SUMS.txt || fail "SHA256 verification failed. Do not install this package."
-)
-unzip -tq "$TMP_DIR/$ZIP_NAME" || fail "Downloaded ZIP is corrupted."
-mkdir -p "$TMP_DIR/package"
-unzip -q "$TMP_DIR/$ZIP_NAME" -d "$TMP_DIR/package"
-INSTALL_SCRIPT="$(find "$TMP_DIR/package" -mindepth 2 -maxdepth 3 -type f -name install.sh -print -quit)"
-[[ -n "$INSTALL_SCRIPT" ]] || fail "install.sh not found inside package."
-PACKAGE_DIR="$(dirname "$INSTALL_SCRIPT")"
-[[ -f "$PACKAGE_DIR/payload/database/xray_reseller.empty.db" ]] || fail "Raw empty database template missing."
-[[ -f "$PACKAGE_DIR/payload/xray-reseller/backend/main.py" ]] || fail "Reseller backend missing."
-printf '\nDownloaded archive SHA256:\n'
-sha256sum "$TMP_DIR/$ZIP_NAME"
-printf '\nA NEW empty SQLite database will be installed. Existing databases will not be overwritten.\n'
-printf 'Starting the installation wizard...\n\n'
-bash "$INSTALL_SCRIPT"
+BASE="https://raw.githubusercontent.com/${OWNER}/${REPO}/${REF}"
+TMP_DIR=""
+
+cleanup() {
+  [[ -z "$TMP_DIR" ]] || rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
+
+show_menu() {
+  printf '\n========================================\n'
+  printf '       Xray Reseller Management\n'
+  printf '========================================\n'
+  printf '1) Install\n'
+  printf '2) Update\n'
+  printf '3) Uninstall\n'
+  printf '4) Exit\n\n'
+  read -r -p 'Select an option [1-4]: ' ACTION
+  case "$ACTION" in
+    1) ACTION="install" ;;
+    2) ACTION="update" ;;
+    3) ACTION="uninstall" ;;
+    4) printf 'Cancelled.\n'; exit 0 ;;
+    *) printf 'Invalid selection. Please choose 1, 2, 3, or 4.\n'; show_menu ;;
+  esac
+}
+
+uninstall_xray_reseller() {
+  if [[ ! -e "$APP_DIR" && ! -d "$DATA_DIR" && ! -f "$SERVICE_FILE" && ! -f "$ENV_FILE" ]]; then
+    printf '\nXray Reseller does not appear to be installed on this server.\n'
+    return 0
+  fi
+
+  printf '\nThis will remove the Xray Reseller application, service, and its Nginx site configuration.\n'
+  printf 'The central License API and License Center will not be changed.\n'
+  read -r -p 'Type UNINSTALL to continue: ' CONFIRM
+  [[ "$CONFIRM" == "UNINSTALL" ]] || { printf 'Uninstall cancelled.\n'; return 0; }
+
+  KEEP_DATA="yes"
+  if [[ -d "$DATA_DIR" || -f "$ENV_FILE" || -f "$SETUP_TOKEN_FILE" ]]; then
+    read -r -p 'Create a protected backup of panel data and configuration before removal? [Y/n]: ' KEEP_ANSWER
+    case "${KEEP_ANSWER,,}" in
+      n|no)
+        read -r -p 'This permanently deletes the panel data. Type DELETE to confirm: ' DELETE_CONFIRM
+        [[ "$DELETE_CONFIRM" == "DELETE" ]] || { printf 'Data deletion was not confirmed; keeping a backup instead.\n'; KEEP_DATA="yes"; }
+        [[ "$DELETE_CONFIRM" == "DELETE" ]] && KEEP_DATA="no"
+        ;;
+      *) KEEP_DATA="yes" ;;
+    esac
+  fi
+
+  if [[ "$KEEP_DATA" == "yes" ]] && { [[ -d "$DATA_DIR" ]] || [[ -f "$ENV_FILE" ]] || [[ -f "$SETUP_TOKEN_FILE" ]]; }; then
+    BACKUP_DIR="/var/backups/xray-reseller-uninstall-$(date -u +%Y%m%d-%H%M%S)"
+    install -d -o root -g root -m 0700 "$BACKUP_DIR"
+    [[ ! -d "$DATA_DIR" ]] || cp -a "$DATA_DIR" "$BACKUP_DIR/data"
+    [[ ! -f "$ENV_FILE" ]] || cp -a "$ENV_FILE" "$BACKUP_DIR/xray-reseller.env"
+    [[ ! -f "$SETUP_TOKEN_FILE" ]] || cp -a "$SETUP_TOKEN_FILE" "$BACKUP_DIR/setup-token.txt"
+    chmod -R go-rwx "$BACKUP_DIR"
+    printf 'Protected backup created: %s\n' "$BACKUP_DIR"
+  fi
+
+  systemctl disable --now xray-reseller.service >/dev/null 2>&1 || true
+  rm -f "$SERVICE_FILE"
+  systemctl daemon-reload
+
+  rm -f \
+    /etc/nginx/sites-enabled/xray-reseller.conf \
+    /etc/nginx/sites-enabled/xray-reseller-acme.conf \
+    "$NGINX_SITE" "$NGINX_ACME_SITE" "$NGINX_LIMITS"
+  if command -v nginx >/dev/null 2>&1; then
+    if nginx -t >/dev/null 2>&1; then
+      systemctl reload nginx >/dev/null 2>&1 || true
+    else
+      printf 'WARNING: Nginx configuration check failed. Other Nginx settings were left untouched.\n'
+    fi
+  fi
+
+  rm -rf "$APP_DIR" "$DATA_DIR"
+  rm -f "$ENV_FILE" "$SETUP_TOKEN_FILE"
+  if id xrayreseller >/dev/null 2>&1; then userdel xrayreseller >/dev/null 2>&1 || true; fi
+
+  printf '\nXray Reseller has been uninstalled.\n'
+  printf 'System packages, shared Nginx installation, and Certbot certificates were left untouched.\n'
+  printf 'The central License API and License Center were not changed.\n'
+}
+
+prepare_download_tools() {
+  if ! command -v curl >/dev/null 2>&1 || ! command -v unzip >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y ca-certificates curl unzip python3
+  fi
+  command -v python3 >/dev/null 2>&1 || {
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y python3
+  }
+}
+
+download_and_verify_package() {
+  prepare_download_tools
+  TMP_DIR="$(mktemp -d /tmp/xray-reseller-github-install.XXXXXX)"
+
+  printf '\nDownloading Xray Reseller v1.1.0 from %s/%s (%s)...\n' "$OWNER" "$REPO" "$REF"
+  curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
+    "$BASE/$ZIP_NAME" -o "$TMP_DIR/$ZIP_NAME"
+  curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
+    "$BASE/SHA256SUMS.txt" -o "$TMP_DIR/SHA256SUMS.txt"
+
+  (
+    cd "$TMP_DIR"
+    grep -F "  $ZIP_NAME" SHA256SUMS.txt >/dev/null || fail "Checksum entry missing for $ZIP_NAME."
+    sha256sum --check --status SHA256SUMS.txt || fail "SHA256 verification failed. Do not run this package."
+  )
+  unzip -tq "$TMP_DIR/$ZIP_NAME" || fail "Downloaded ZIP is corrupted."
+  mkdir -p "$TMP_DIR/package"
+  unzip -q "$TMP_DIR/$ZIP_NAME" -d "$TMP_DIR/package"
+
+  INSTALL_SCRIPT="$(find "$TMP_DIR/package" -mindepth 2 -maxdepth 3 -type f -name install.sh -print -quit)"
+  [[ -n "$INSTALL_SCRIPT" ]] || fail "install.sh not found inside the package."
+  PACKAGE_DIR="$(dirname "$INSTALL_SCRIPT")"
+  [[ -f "$PACKAGE_DIR/payload/database/xray_reseller.empty.db" ]] || fail "Empty database template is missing."
+  [[ -f "$PACKAGE_DIR/payload/xray-reseller/backend/main.py" ]] || fail "Reseller backend is missing."
+}
+
+make_install_prompts_english() {
+  python3 - "$INSTALL_SCRIPT" <<'PY_ENGLISH'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+source = path.read_text(encoding="utf-8")
+replacements = [
+    ("هشدار: %s", "WARNING: %s"),
+    ("خطا: %s", "ERROR: %s"),
+    ("اسکریپت را با sudo اجرا کنید: sudo bash install.sh", "Run with sudo: sudo bash install.sh"),
+    ("فایل‌های پنل نمایندگی در پوشه payload پیدا نشدند.", "Reseller panel files were not found in the payload directory."),
+    ("قالب دیتابیس خام پیدا نشد: $DB_TEMPLATE", "Empty database template not found: $DB_TEMPLATE"),
+    ("دیتابیس قبلی پیدا شد؛ این نصب‌کننده فقط برای نصب تازه است. برای حفظ اطلاعات از upgrade.sh استفاده کنید.", "An existing database was found. Install is for fresh installations only. Choose Update to preserve existing data."),
+    ("سرویس Xray Reseller در حال اجراست؛ برای نصب مجدد از upgrade.sh استفاده کنید.", "The Xray Reseller service is already running. Choose Update instead of Install."),
+    ("سیستم‌عامل قابل تشخیص نیست.", "Unable to detect the operating system."),
+    ("این نصب‌کننده مخصوص Ubuntu است. سیستم فعلی: ${PRETTY_NAME:-unknown}", "This installer supports Ubuntu only. Current system: ${PRETTY_NAME:-unknown}"),
+    ("Ubuntu 22.04 یا جدیدتر لازم است.", "Ubuntu 22.04 or newer is required."),
+    ("نصب مستقل پنل نمایندگی", "Standalone reseller panel"),
+    ("این بسته فقط Xray Reseller را نصب می‌کند. License API یا License Center نصب نمی‌شود.", "This package installs Xray Reseller."),
+    ("دیتابیس جدید و خالی ساخته می‌شود؛ داده‌های ویندوز منتقل نمی‌شوند.", "A new, empty database will be created. Data from the Windows installation will not be imported."),
+    ("دامنه پنل نمایندگی (مثلاً panel.example.com؛ برای نصب خصوصی خالی بگذارید): ", "Reseller panel domain (e.g. panel.example.com; leave blank for private installation): "),
+    ("دامنه کامل معتبر وارد کنید.", "Enter a valid fully qualified domain name."),
+    ("ایمیل برای گواهی HTTPS: ", "Email address for the HTTPS certificate: "),
+    ("ایمیل معتبر لازم است.", "Enter a valid email address."),
+    ("رکورد DNS دامنه باید به IP همین VPS اشاره کند و پورت‌های TCP 80 و 443 باز باشند.", "The domain DNS record must point to this VPS, and TCP ports 80 and 443 must be open."),
+    ("آیا DNS و پورت‌های TCP 80 و HTTPS انتخابی در فایروال باز هستند؟ (yes/no): ", "Are DNS and the required TCP ports open in the firewall? (yes/no): "),
+    ("ابتدا DNS و فایروال را آماده کنید و نصب را دوباره اجرا کنید.", "Configure DNS and the firewall, then run the installer again."),
+    ("پورت HTTPS پیش‌فرض $HTTPS_PORT اشغال است؛ پورت آزاد دیگری وارد کنید: ", "Default HTTPS port $HTTPS_PORT is occupied. Enter another available port: "),
+    ("پورت نامعتبر است.", "Invalid port number."),
+    ("پورت HTTPS پنل نمایندگی:", "Reseller panel HTTPS port:"),
+    ("۱) نصب پیش‌نیازهای پنل نمایندگی", "1) Installing reseller panel prerequisites"),
+    ("۲) ایجاد کاربر سرویس و مسیر دیتابیس مستقل", "2) Creating the service account and dedicated database directory"),
+    ("فایل دیتابیس از قبل وجود دارد؛ برای جلوگیری از بازنویسی متوقف شد.", "A database file already exists. Stopping to prevent overwriting it."),
+    ("قالب دیتابیس خام معتبر نیست.", "The empty database template is invalid."),
+    ("قالب دیتابیس باید بدون مدیر و بدون کاربر VPN باشد.", "The database template must not contain admin accounts or VPN users."),
+    ("۳) نصب فایل‌های فقط پنل نمایندگی", "3) Installing reseller panel files"),
+    ("۴) نصب وابستگی‌های Python", "4) Installing Python dependencies"),
+    ("۵) ساخت توکن یک‌بارمصرف نصب و تنظیمات امن", "5) Creating the one-time setup token and secure configuration"),
+    ("توکن راه‌اندازی قبلی نامعتبر است.", "The existing setup token is invalid."),
+    ("۶) ساخت سرویس مستقل systemd", "6) Creating the systemd service"),
+    ("۶) تنظیم Nginx و HTTPS فقط برای پنل نمایندگی", "6) Configuring Nginx and HTTPS for the reseller panel"),
+    ("۷) اجرای سرویس پنل نمایندگی", "7) Starting the reseller panel service"),
+    ("۸) بررسی سلامت", "8) Running health checks"),
+    ("پنل نمایندگی اجرا نشد؛ گزارش: journalctl -u xray-reseller -n 100", "The reseller panel did not start. See: journalctl -u xray-reseller -n 100"),
+    ("نصب مستقل پنل نمایندگی کامل شد.", "Standalone reseller panel installation completed."),
+    ("دیتابیس خام:", "Database:"),
+    ("تنظیمات اتصال License API را بعداً داخل پنل از بخش لایسنس وارد کنید.", "Enter your License API connection details later in the panel's License section."),
+    ("آدرس پنل:", "Panel URL:"),
+    ("پنل فقط روی 127.0.0.1:8000 گوش می‌دهد. از SSH Tunnel استفاده کنید:", "The panel is listening only on 127.0.0.1:8000. Use an SSH tunnel:"),
+    ("سپس http://127.0.0.1:8000 را باز کنید.", "Then open http://127.0.0.1:8000."),
+    ("هیچ License API یا License Center روی این سرور نصب نشد.\n", ""),
+    ("گزارش نصب:", "Installation log:"),
+]
+for old, new in replacements:
+    source = source.replace(old, new)
+if any("\u0600" <= char <= "\u06ff" for char in source):
+    raise SystemExit("The installer still contains non-English text. Refusing to continue.")
+path.write_text(source, encoding="utf-8")
+PY_ENGLISH
+}
+
+show_menu
+case "$ACTION" in
+  install)
+    download_and_verify_package
+    make_install_prompts_english
+    printf '\nVerified package SHA256:\n'
+    sha256sum "$TMP_DIR/$ZIP_NAME"
+    printf '\nA new empty SQLite database will be installed. Existing databases will never be overwritten.\n'
+    printf 'Starting the installation wizard...\n\n'
+    bash "$INSTALL_SCRIPT"
+    ;;
+  update)
+    [[ -d "$APP_DIR" && -f "$DATA_DIR/xray_reseller.db" ]] || fail "No existing Xray Reseller installation was found. Choose Install for a fresh installation."
+    download_and_verify_package
+    [[ -f "$PACKAGE_DIR/upgrade.sh" ]] || fail "upgrade.sh not found inside the package."
+    printf '\nVerified package SHA256:\n'
+    sha256sum "$TMP_DIR/$ZIP_NAME"
+    printf '\nStarting the safe update. Existing SQLite data and credentials will be backed up and preserved.\n\n'
+    bash "$PACKAGE_DIR/upgrade.sh"
+    ;;
+  uninstall)
+    uninstall_xray_reseller
+    ;;
+esac
