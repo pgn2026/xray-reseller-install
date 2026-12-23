@@ -178,7 +178,7 @@ if launcher_fix not in upgrade_text:
         anchor = new_mode
     if anchor not in upgrade_text:
         raise SystemExit("Unable to locate the upgrade permission section.")
-    upgrade_text = upgrade_text.replace(anchor, anchor + "\\n" + launcher_fix, 1)
+    upgrade_text = upgrade_text.replace(anchor, anchor + chr(10) + launcher_fix, 1)
 
 upgrade_path.write_text(upgrade_text, encoding="utf-8")
 PY_FONT
