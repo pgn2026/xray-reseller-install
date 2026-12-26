@@ -21,4 +21,17 @@
  def health():
 -    return {"status": "ok", "version": "1.2.0", "database": "sqlite-local", "licensing": "central-broker"}
 +    return {"status": "ok", "version": "1.2.1", "database": "sqlite-local", "licensing": "central-broker"}
- 
+
+--- a/payload/xray-reseller/frontend/app.js
++++ b/payload/xray-reseller/frontend/app.js
+@@ -90,9 +90,9 @@
+       <div class="brand"><div class="brand-mark">XR</div><div><b>XRAY RESELLER</b><small>پنل مدیریت نمایندگان</small></div></div>
+       <div class="user-chip"><b>${esc(currentUser.display_name)}</b><small>${isAdmin?'مدیر کل':'نماینده'} · ${esc(currentUser.username)}</small></div>
+       <div><div class="nav-label">منوی اصلی</div><nav class="nav">${menus.map(([key,label,icon])=>`<button data-page="${key}" class="${activePage===key?'active':''}"><span>${label}</span><span class="nav-icon">${icon}</span></button>`).join('')}</nav></div>
+-      <div class="sidebar-foot">نسخه ۱.۲.۰<br/>دیتابیس محلی SQLite<br/>کنترل ظرفیت از طریق License API</div>
++      <div class="sidebar-foot">نسخه ۱.۲.۱<br/>دیتابیس محلی SQLite<br/>کنترل ظرفیت از طریق License API</div>
+     </aside>
+-    <main class="main"><div class="topbar"><div><div class="eyebrow">مدیریت سرویس‌ها / ${isAdmin?'مدیر کل':'نماینده'}</div><h1 class="page-title" id="page-title">داشبورد</h1></div><div class="top-actions"><span class="pill">● پنل محلی فعال</span><button id="logout" class="btn btn-ghost">خروج</button></div></div><div id="page-content"></div><div class="footer-note">XRAY RESELLER · نسخه ۱.۲.۰</div></main>
++    <main class="main"><div class="topbar"><div><div class="eyebrow">مدیریت سرویس‌ها / ${isAdmin?'مدیر کل':'نماینده'}</div><h1 class="page-title" id="page-title">داشبورد</h1></div><div class="top-actions"><span class="pill">● پنل محلی فعال</span><button id="logout" class="btn btn-ghost">خروج</button></div></div><div id="page-content"></div><div class="footer-note">XRAY RESELLER · نسخه ۱.۲.۱</div></main>
+   </div>`;
+   document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));
