@@ -23,7 +23,7 @@ SETUP_TOKEN_FILE="/root/xray-reseller-setup-token.txt"
 NGINX_SITE="/etc/nginx/sites-available/xray-reseller.conf"
 NGINX_ACME_SITE="/etc/nginx/sites-available/xray-reseller-acme.conf"
 NGINX_LIMITS="/etc/nginx/conf.d/xray-reseller-rate-limit.conf"
-ZIP_NAME="xray-reseller-ubuntu-v1.1.0.zip"
+ZIP_NAME="xray-reseller-ubuntu-v1.2.0-central-broker.zip"
 BASE="https://raw.githubusercontent.com/${OWNER}/${REPO}/${REF}"
 TMP_DIR=""
 
@@ -125,7 +125,7 @@ download_and_verify_package() {
   prepare_download_tools
   TMP_DIR="$(mktemp -d /tmp/xray-reseller-github-install.XXXXXX)"
 
-  printf '\nDownloading Xray Reseller v1.1.0 from %s/%s (%s)...\n' "$OWNER" "$REPO" "$REF"
+  printf '\nDownloading Xray Reseller v1.2.0 from %s/%s (%s)...\n' "$OWNER" "$REPO" "$REF"
   curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
     "$BASE/$ZIP_NAME" -o "$TMP_DIR/$ZIP_NAME"
   curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
@@ -143,7 +143,6 @@ download_and_verify_package() {
   INSTALL_SCRIPT="$(find "$TMP_DIR/package" -mindepth 2 -maxdepth 3 -type f -name install.sh -print -quit)"
   [[ -n "$INSTALL_SCRIPT" ]] || fail "install.sh not found inside the package."
   PACKAGE_DIR="$(dirname "$INSTALL_SCRIPT")"
-  [[ -f "$PACKAGE_DIR/payload/database/xray_reseller.empty.db" ]] || fail "Empty database template is missing."
   [[ -f "$PACKAGE_DIR/payload/xray-reseller/backend/main.py" ]] || fail "Reseller backend is missing."
 }
 
@@ -297,8 +296,6 @@ show_menu
 case "$ACTION" in
   install)
     download_and_verify_package
-    patch_vazirmatn_csp
-    make_install_prompts_english
     printf '\nVerified package SHA256:\n'
     sha256sum "$TMP_DIR/$ZIP_NAME"
     printf '\nA new empty SQLite database will be installed. Existing databases will never be overwritten.\n'
@@ -314,7 +311,6 @@ case "$ACTION" in
     sha256sum "$TMP_DIR/$ZIP_NAME"
     printf '\nStarting the safe update. Existing SQLite data and credentials will be backed up and preserved.\n\n'
     bash "$PACKAGE_DIR/upgrade.sh"
-    patch_installed_nginx_csp
     ;;
   uninstall)
     uninstall_xray_reseller
