@@ -23,7 +23,7 @@ SETUP_TOKEN_FILE="/root/xray-reseller-setup-token.txt"
 NGINX_SITE="/etc/nginx/sites-available/xray-reseller.conf"
 NGINX_ACME_SITE="/etc/nginx/sites-available/xray-reseller-acme.conf"
 NGINX_LIMITS="/etc/nginx/conf.d/xray-reseller-rate-limit.conf"
-ZIP_NAME="xray-reseller-ubuntu-v1.2.0-central-broker.zip"
+BASE_ZIP_NAME="xray-reseller-ubuntu-v1.2.0-central-broker.zip"
 BASE="https://raw.githubusercontent.com/${OWNER}/${REPO}/${REF}"
 TMP_DIR=""
 
@@ -119,31 +119,58 @@ prepare_download_tools() {
     apt-get update
     apt-get install -y python3
   }
+  command -v patch >/dev/null 2>&1 || {
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y patch
+  }
 }
-
 download_and_verify_package() {
   prepare_download_tools
   TMP_DIR="$(mktemp -d /tmp/xray-reseller-github-install.XXXXXX)"
+  PATCH_TMP="$TMP_DIR/patches"
+  mkdir -p "$PATCH_TMP"
 
-  printf '\nDownloading Xray Reseller v1.2.0 from %s/%s (%s)...\n' "$OWNER" "$REPO" "$REF"
+  printf '\nPreparing Xray Reseller v1.2.1 from the verified v1.2.0 base and release patches...\n'
   curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
-    "$BASE/$ZIP_NAME" -o "$TMP_DIR/$ZIP_NAME"
+    "$BASE/$BASE_ZIP_NAME" -o "$TMP_DIR/$BASE_ZIP_NAME"
   curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
     "$BASE/SHA256SUMS.txt" -o "$TMP_DIR/SHA256SUMS.txt"
 
   (
     cd "$TMP_DIR"
-    grep -F "  $ZIP_NAME" SHA256SUMS.txt >/dev/null || fail "Checksum entry missing for $ZIP_NAME."
-    sha256sum --check --status SHA256SUMS.txt || fail "SHA256 verification failed. Do not run this package."
+    grep -F "  $BASE_ZIP_NAME" SHA256SUMS.txt >/dev/null || fail "Base package checksum entry is missing."
+    sha256sum --check SHA256SUMS.txt || fail "Base package SHA256 verification failed. Do not run this package."
   )
-  unzip -tq "$TMP_DIR/$ZIP_NAME" || fail "Downloaded ZIP is corrupted."
-  mkdir -p "$TMP_DIR/package"
-  unzip -q "$TMP_DIR/$ZIP_NAME" -d "$TMP_DIR/package"
+  unzip -tq "$TMP_DIR/$BASE_ZIP_NAME" || fail "Base ZIP archive is corrupted."
+  unzip -q "$TMP_DIR/$BASE_ZIP_NAME" -d "$TMP_DIR/package"
 
   INSTALL_SCRIPT="$(find "$TMP_DIR/package" -mindepth 2 -maxdepth 3 -type f -name install.sh -print -quit)"
-  [[ -n "$INSTALL_SCRIPT" ]] || fail "install.sh not found inside the package."
+  [[ -n "$INSTALL_SCRIPT" ]] || fail "install.sh not found inside the base package."
   PACKAGE_DIR="$(dirname "$INSTALL_SCRIPT")"
-  [[ -f "$PACKAGE_DIR/payload/xray-reseller/backend/main.py" ]] || fail "Reseller backend is missing."
+
+  curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
+    "$BASE/patches/v1.2.1/SHA256SUMS.txt" -o "$PATCH_TMP/SHA256SUMS.txt"
+  local patch_file
+  for patch_file in 01-metadata.patch 02-installer.patch 03-backend.patch 04-upgrade.patch; do
+    curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
+      "$BASE/patches/v1.2.1/$patch_file" -o "$PATCH_TMP/$patch_file"
+  done
+  (
+    cd "$PATCH_TMP"
+    sha256sum --check SHA256SUMS.txt || fail "Release patch checksum verification failed."
+  )
+
+  for patch_file in 01-metadata.patch 02-installer.patch 03-backend.patch 04-upgrade.patch; do
+    ( cd "$PACKAGE_DIR" && patch --batch --forward -p1 < "$PATCH_TMP/$patch_file" ) || fail "Could not apply release patch: $patch_file"
+  done
+  (
+    cd "$PACKAGE_DIR"
+    sha256sum --check SHA256SUMS.txt || fail "Rebuilt v1.2.1 package file verification failed."
+    grep -qx 'Xray Reseller 1.2.1' VERSION.txt || fail "Rebuilt package version is not 1.2.1."
+  )
+
+  [[ -f "$PACKAGE_DIR/payload/xray-reseller/backend/main.py" ]] || fail "Reseller backend is missing after patching."
 }
 
 patch_vazirmatn_csp() {
@@ -297,7 +324,7 @@ case "$ACTION" in
   install)
     download_and_verify_package
     printf '\nVerified package SHA256:\n'
-    sha256sum "$TMP_DIR/$ZIP_NAME"
+    sha256sum "$TMP_DIR/$BASE_ZIP_NAME"
     printf '\nA new empty SQLite database will be installed. Existing databases will never be overwritten.\n'
     printf 'Starting the installation wizard...\n\n'
     bash "$INSTALL_SCRIPT"
@@ -305,10 +332,9 @@ case "$ACTION" in
   update)
     [[ -d "$APP_DIR" && -f "$DATA_DIR/xray_reseller.db" ]] || fail "No existing Xray Reseller installation was found. Choose Install for a fresh installation."
     download_and_verify_package
-    patch_vazirmatn_csp
     [[ -f "$PACKAGE_DIR/upgrade.sh" ]] || fail "upgrade.sh not found inside the package."
     printf '\nVerified package SHA256:\n'
-    sha256sum "$TMP_DIR/$ZIP_NAME"
+    sha256sum "$TMP_DIR/$BASE_ZIP_NAME"
     printf '\nStarting the safe update. Existing SQLite data and credentials will be backed up and preserved.\n\n'
     bash "$PACKAGE_DIR/upgrade.sh"
     ;;
