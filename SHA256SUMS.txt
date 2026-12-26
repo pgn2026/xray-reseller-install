@@ -1,1 +1,1 @@
-326fb8e9dcb3fcc449866a1057c9309c8adb976edeb73d8a56334e705b188757  xray-reseller-ubuntu-v1.1.0.zip
+4cad7586e36376d136ab97c170c661e373cab58799d0a32c060b2178ff0da9bd  xray-reseller-ubuntu-v1.2.0-central-broker.zip
