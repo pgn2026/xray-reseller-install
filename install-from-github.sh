@@ -333,6 +333,10 @@ replacements = [
     ("ابتدا License API را به نسخه 1.3.0 ارتقا دهید؛ این نسخه پنل به واسط مرکزی نیاز دارد.", "Upgrade the central License API to version 1.3.0 first; this reseller release requires the central broker."),
     ("کلید عمومی Ed25519 از License API قابل دریافت یا اعتبارسنجی نیست.", "The Ed25519 public key could not be retrieved or validated from the License API."),
     ("کلید عمومی License API خالی است.", "The License API public key is empty."),
+    ("فهرست بررسی سلامت بسته پیدا نشد.", "Package integrity manifest was not found."),
+    ("بررسی سلامت فایل‌های بسته ناموفق بود.", "Package file integrity verification failed."),
+    ("نسخه بسته معتبر نیست.", "The package version is invalid."),
+    ("بررسی نسخه License API مرکزی", "Checking central License API version"),
 ]
 for old, new in replacements:
     source = source.replace(old, new)
