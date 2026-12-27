@@ -330,6 +330,9 @@ replacements = [
     ("گزارش نصب:", "Installation log:"),
     ("آدرس پایه License API [${API}]: ", "License API base URL [${API}]: "),
     ("آدرس License API باید HTTPS معتبر و بدون query/fragment باشد.", "License API address must use valid HTTPS and contain no query or fragment."),
+    ("ابتدا License API را به نسخه 1.3.0 ارتقا دهید؛ این نسخه پنل به واسط مرکزی نیاز دارد.", "Upgrade the central License API to version 1.3.0 first; this reseller release requires the central broker."),
+    ("کلید عمومی Ed25519 از License API قابل دریافت یا اعتبارسنجی نیست.", "The Ed25519 public key could not be retrieved or validated from the License API."),
+    ("کلید عمومی License API خالی است.", "The License API public key is empty."),
 ]
 for old, new in replacements:
     source = source.replace(old, new)
