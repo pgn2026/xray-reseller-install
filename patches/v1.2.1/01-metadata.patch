@@ -54,7 +54,7 @@
 +13a97257b57669c687792840847e2b884b14b1f21b720b8db2948304deba290d  ./payload/xray-reseller/frontend/style.css
 +a5fc1748d9d1d295b1536fc406145fc7f0455716b248fe53d146b7019cc8fb1c  ./payload/xray-reseller/install-qos-agent.sh
 +77402b3829be97ffe95758b389e13202f86e79a4708ce355f1c780aad42d3a9a  ./payload/xray-reseller/xray-reseller-qos-agent.py
-+738cd655bbf92db95e38cb5ba2e3914944b7bc8945192ff54a9cbbbe96b4b8c8  ./upgrade.sh
++738cd655bbf92db97e38cb5ba2e3914944b7bc8945192ff54a9cbbbe96b4b8c8  ./upgrade.sh
 --- a/VERSION.txt
 +++ b/VERSION.txt
 @@ -1 +1 @@
