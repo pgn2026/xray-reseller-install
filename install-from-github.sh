@@ -208,6 +208,25 @@ if launcher_fix not in upgrade_text:
 
 upgrade_path.write_text(upgrade_text, encoding="utf-8")
 PY_FONT
+  # The CSP fix modifies package scripts, so refresh their inner checksums.
+  python3 - "$PACKAGE_DIR/SHA256SUMS.txt" "$PACKAGE_DIR/install.sh" "$PACKAGE_DIR/upgrade.sh" <<'PY_MANIFEST'
+from pathlib import Path
+import hashlib
+import re
+import sys
+
+manifest = Path(sys.argv[1])
+content = manifest.read_text(encoding="utf-8")
+for arg in sys.argv[2:]:
+    path = Path(arg)
+    name = "./" + path.name
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    pattern = rf"^[0-9a-f]{{64}}  {re.escape(name)}$"
+    content, count = re.subn(pattern, f"{digest}  {name}", content, flags=re.MULTILINE)
+    if count != 1:
+        raise SystemExit(f"Expected exactly one checksum entry for {name}, found {count}.")
+manifest.write_text(content, encoding="utf-8")
+PY_MANIFEST
   bash -n "$PACKAGE_DIR/install.sh" || fail "Installer syntax validation failed."
   bash -n "$PACKAGE_DIR/upgrade.sh" || fail "Upgrade script syntax validation failed."
 }
@@ -323,20 +342,24 @@ show_menu
 case "$ACTION" in
   install)
     download_and_verify_package
+    patch_vazirmatn_csp
     printf '\nVerified package SHA256:\n'
     sha256sum "$TMP_DIR/$BASE_ZIP_NAME"
     printf '\nA new empty SQLite database will be installed. Existing databases will never be overwritten.\n'
     printf 'Starting the installation wizard...\n\n'
     bash "$INSTALL_SCRIPT"
+    patch_installed_nginx_csp
     ;;
   update)
     [[ -d "$APP_DIR" && -f "$DATA_DIR/xray_reseller.db" ]] || fail "No existing Xray Reseller installation was found. Choose Install for a fresh installation."
     download_and_verify_package
+    patch_vazirmatn_csp
     [[ -f "$PACKAGE_DIR/upgrade.sh" ]] || fail "upgrade.sh not found inside the package."
     printf '\nVerified package SHA256:\n'
     sha256sum "$TMP_DIR/$BASE_ZIP_NAME"
     printf '\nStarting the safe update. Existing SQLite data and credentials will be backed up and preserved.\n\n'
     bash "$PACKAGE_DIR/upgrade.sh"
+    patch_installed_nginx_csp
     ;;
   uninstall)
     uninstall_xray_reseller
