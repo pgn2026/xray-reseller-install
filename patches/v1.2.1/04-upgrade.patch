@@ -1,6 +1,8 @@
 --- a/upgrade.sh
 +++ b/upgrade.sh
-@@ -4,5 +4,8 @@
+@@ -2,9 +2,12 @@
+ set -Eeuo pipefail
+ # Safe code-only upgrade of an existing Ubuntu Xray Reseller installation.
  # Preserves SQLite data, encrypted credential file and SSH credentials.
 -# v1.2.0 migrates XUI API credentials to the central License API broker.
 +# v1.2.1 pins the current API Ed25519 key from its HTTPS endpoint and uses the central broker.
@@ -10,7 +12,11 @@
 +( cd "$SCRIPT_DIR" && sha256sum -c SHA256SUMS.txt ) || { echo "Package integrity check failed" >&2; exit 1; }
 +grep -qx 'Xray Reseller 1.2.1' "$SCRIPT_DIR/VERSION.txt" || { echo "Unexpected reseller package version" >&2; exit 1; }
  APP_DIR=/opt/xray-reseller
-@@ -16,4 +19,29 @@
+ DATA_DIR=/var/lib/xray-reseller
+ ENV_FILE=/etc/xray-reseller.env
+@@ -14,8 +17,33 @@
+ STAMP="$(date -u +%Y%m%d-%H%M%S)"
+ BACKUP_DIR="/var/backups/xray-reseller-upgrade-$STAMP"
  API_URL="https://license-api.jetgaam.ir:9443"
 -API_PIN="iWQFjHsBvYkFvq4C_wy21yPKiSo4Q4iVwSuhX2V068I"
 +API_PIN=""
@@ -41,7 +47,11 @@
 +    raise SystemExit(1)
 +PY_URL_CHECK
  [[ -f "$SCRIPT_DIR/payload/xray-reseller/backend/main.py" ]] || fail "Reseller payload not found. Extract the ZIP completely."
-@@ -27,4 +55,15 @@
+ [[ -x "$APP_DIR/.venv/bin/python" ]] || fail "Existing virtual environment not found; use install.sh for a fresh installation."
+ [[ -f "$DATA_DIR/xray_reseller.db" ]] || fail "Existing database not found; this is an upgrade script, not a fresh installer."
+@@ -25,8 +53,19 @@
+ 
+ API_HEALTH="$(curl -fsS --max-time 8 "$API_URL/api/health" || true)"
  [[ "$API_HEALTH" == *'"version":"1.3.0"'* ]] || fail "ابتدا License API را به نسخه 1.3.0 ارتقا دهید؛ به‌روزرسانی نمایندگی متوقف شد."
 -API_PUBLIC_KEY="$(curl -fsS --max-time 8 "$API_URL/api/license/public-key" || true)"
 -[[ "$API_PUBLIC_KEY" == *"$API_PIN"* ]] || fail "کلید عمومی License API تغییر کرده یا معتبر نیست؛ قبل از ادامه آن را بررسی کنید."
@@ -57,15 +67,23 @@
 +    raise SystemExit(1)
 +PY_PIN
 +)" || fail "کلید عمومی Ed25519 از License API قابل دریافت یا اعتبارسنجی نیست."
-+[[ -n "$API_PIN" ]] || fail "کلید عمومی License API خالی است."
++[[ -n "$API_PIN" ]] || fail "کلید عمومی License API خالی نیست."
  
-@@ -136,3 +175,4 @@
+ install -d -o root -g root -m 0700 "$BACKUP_DIR"
+ if [[ -x /usr/local/sbin/xray-reseller-backup ]]; then
+@@ -134,7 +173,8 @@
+ "$APP_DIR/.venv/bin/python" -m pip install -r "$APP_DIR/backend/requirements.txt"
+ chown -R root:root "$APP_DIR"
  find "$APP_DIR" -type d -exec chmod 0755 {} \;
 -find "$APP_DIR" -type f -exec chmod 0644 {} \;
 +find "$APP_DIR" -path "$APP_DIR/.venv" -prune -o -type f -exec chmod 0644 {} \;
 +[[ ! -f "$APP_DIR/.venv/bin/uvicorn" ]] || chmod 0755 "$APP_DIR/.venv/bin/uvicorn"
  chown -R xrayreseller:xrayreseller "$DATA_DIR"
-@@ -214,3 +254,3 @@
+ chmod 0700 "$DATA_DIR" "$DATA_DIR/.ssh" 2>/dev/null || true
+ [[ ! -f "$DATA_DIR/secrets.json" ]] || chmod 0600 "$DATA_DIR/secrets.json"
+@@ -212,5 +252,5 @@
+ curl -fsS http://127.0.0.1:8000/api/health >/dev/null
+ ROLLBACK_ARMED=0
  trap - ERR
 -printf '\nUpgrade to Xray Reseller v1.2.0 completed.\nBackup: %s\nSQLite data, secrets.json and SSH credentials were preserved.\nXUI API operations now run through the License API central broker.
 +printf '\nUpgrade to Xray Reseller v1.2.1 completed.\nBackup: %s\nSQLite data, secrets.json and SSH credentials were preserved.\nXUI API operations now run through the License API central broker.
