@@ -328,6 +328,8 @@ replacements = [
     ("سپس http://127.0.0.1:8000 را باز کنید.", "Then open http://127.0.0.1:8000."),
     ("هیچ License API یا License Center روی این سرور نصب نشد.", ""),
     ("گزارش نصب:", "Installation log:"),
+    ("آدرس پایه License API [${API}]: ", "License API base URL [${API}]: "),
+    ("آدرس License API باید HTTPS معتبر و بدون query/fragment باشد.", "License API address must use valid HTTPS and contain no query or fragment."),
 ]
 for old, new in replacements:
     source = source.replace(old, new)
@@ -335,6 +337,24 @@ if any("\u0600" <= char <= "\u06ff" for char in source):
     raise SystemExit("The installer still contains non-English text. Refusing to continue.")
 path.write_text(source, encoding="utf-8")
 PY_ENGLISH
+  # The translation changes install.sh after the font patch; refresh its
+  # embedded package checksum so install.sh's own integrity check still passes.
+  python3 - "$PACKAGE_DIR/SHA256SUMS.txt" "$INSTALL_SCRIPT" <<'PY_TRANSLATED_MANIFEST'
+from pathlib import Path
+import hashlib
+import re
+import sys
+
+manifest = Path(sys.argv[1])
+install_script = Path(sys.argv[2])
+content = manifest.read_text(encoding="utf-8")
+digest = hashlib.sha256(install_script.read_bytes()).hexdigest()
+pattern = r"^[0-9a-f]{64}  \./install\.sh$"
+content, count = re.subn(pattern, f"{digest}  ./install.sh", content, flags=re.MULTILINE)
+if count != 1:
+    raise SystemExit(f"Expected exactly one ./install.sh checksum entry, found {count}.")
+manifest.write_text(content, encoding="utf-8")
+PY_TRANSLATED_MANIFEST
   bash -n "$INSTALL_SCRIPT" || fail "The translated installer failed Bash syntax validation. No installation was started."
 }
 
@@ -343,6 +363,7 @@ case "$ACTION" in
   install)
     download_and_verify_package
     patch_vazirmatn_csp
+    make_install_prompts_english
     printf '\nVerified package SHA256:\n'
     sha256sum "$TMP_DIR/$BASE_ZIP_NAME"
     printf '\nA new empty SQLite database will be installed. Existing databases will never be overwritten.\n'
