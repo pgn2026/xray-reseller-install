@@ -1,27 +1,32 @@
 --- a/payload/xray-reseller/backend/main.py
 +++ b/payload/xray-reseller/backend/main.py
-@@ -70,3 +70,3 @@
+@@ -68,7 +68,7 @@
+ else:
+     keyring = None
  
 -app = FastAPI(title="Xray Reseller", version="1.2.0", docs_url=None, redoc_url=None, openapi_url=None)
 +app = FastAPI(title="Xray Reseller", version="1.2.1", docs_url=None, redoc_url=None, openapi_url=None)
  
-@@ -76,4 +76,4 @@
- # Vendor-fixed License API and Ed25519 trust anchor. These are public identifiers, not secrets.
--LICENSE_CENTER_BASE_URL = "https://license-api.jetgaam.ir:9443"
--LICENSE_CENTER_PUBLIC_KEY = "iWQFjHsBvYkFvq4C_wy21yPKiSo4Q4iVwSuhX2V068I"
-+LICENSE_CENTER_BASE_URL = os.environ.get("XRAY_LICENSE_API_URL", "https://license-api.jetgaam.ir:9443").strip().rstrip("/")
-+LICENSE_CENTER_PUBLIC_KEY = os.environ.get("XRAY_LICENSE_PUBLIC_KEY", "").strip()
- SETUP_TOKEN_ENV = "XRAY_RESELLER_SETUP_TOKEN"
-@@ -656,3 +656,3 @@
+ LICENSE_VERIFY_INTERVAL_SECONDS = 300
+ LICENSE_OFFLINE_GRACE_SECONDS = 72 * 60 * 60
+@@ -654,7 +654,7 @@
+                 "instance_id": instance_id,
+                 "hostname": socket.getfqdn() or os.environ.get("COMPUTERNAME", "local"),
                  "installed_users": _installed_license_users(),
 -                "app_version": "1.2.0",
 +                "app_version": "1.2.1",
              })
-@@ -2099,3 +2099,3 @@
+         if response.status_code >= 400:
+             detail = ""
+@@ -2097,7 +2097,7 @@
+ 
+ @app.get("/api/health")
  def health():
 -    return {"status": "ok", "version": "1.2.0", "database": "sqlite-local", "licensing": "central-broker"}
 +    return {"status": "ok", "version": "1.2.1", "database": "sqlite-local", "licensing": "central-broker"}
-
+ 
+ 
+ FRONTEND = ROOT / "frontend"
 --- a/payload/xray-reseller/frontend/app.js
 +++ b/payload/xray-reseller/frontend/app.js
 @@ -90,9 +90,9 @@
@@ -35,3 +40,4 @@
 +    <main class="main"><div class="topbar"><div><div class="eyebrow">مدیریت سرویس‌ها / ${isAdmin?'مدیر کل':'نماینده'}</div><h1 class="page-title" id="page-title">داشبورد</h1></div><div class="top-actions"><span class="pill">● پنل محلی فعال</span><button id="logout" class="btn btn-ghost">خروج</button></div></div><div id="page-content"></div><div class="footer-note">XRAY RESELLER · نسخه ۱.۲.۱</div></main>
    </div>`;
    document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));
+   document.getElementById('logout').addEventListener('click',async()=>{stopLiveSpeedPolling();try{await api('/api/logout',{method:'POST'});}catch{} currentUser=null; showLogin();});
