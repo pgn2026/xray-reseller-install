@@ -3,13 +3,13 @@
 @@ -1,4 +1,4 @@
 -Xray Reseller Ubuntu v1.2.0 — Central License Broker
 +Xray Reseller Ubuntu v1.2.1 — Central License Broker
- 
+
  این نسخه برای Ubuntu 22.04 یا جدیدتر است و دیتابیس SQLite نصب موجود را حفظ می‌کند.
- 
+
 @@ -11,10 +11,10 @@
  - مسیر ویرایش نمی‌تواند ایمیل کاربر یا Inbound را تغییر دهد.
  - ثبت مجدد همان VPS برای چرخش توکن مجاز است؛ تغییر VPS متصل بدون Unbind صریح مدیر License Center رد می‌شود تا شمارش ظرفیت با جابه‌جایی سرور صفر نشود.
- 
+
 -ترتیب ارتقا:
 -1. ابتدا بسته `xray-license-api-v1.3.0-central-broker-upgrade.tar.gz` را روی VPS میزبان License API اجرا کنید.
 -2. این بسته را روی VPS نمایندگی استخراج کنید و `sudo bash upgrade.sh` را اجرا کنید.
@@ -19,11 +19,11 @@
 +2. برای ارتقای پنل نمایندگی موجود، این بسته را روی VPS نمایندگی استخراج و `sudo bash upgrade.sh` را اجرا کنید. برای نصب تازهٔ پنل نمایندگی، از `sudo bash install.sh` استفاده کنید.
 +3. پس از ورود به پنل، بخش «اتصال به پنل اصلی سنایی» را باز کنید و «آزمایش و ذخیره اتصال» را یک بار اجرا کنید. در نصب ارتقایی، اگر توکن قدیمی ذخیره شده باشد، برنامه آن را از محل امن فعلی خوانده و به‌صورت رمزگذاری‌شده به مرکز منتقل می‌کند. توکن مستقیم پس از ثبت موفق از ذخیره‌ساز محلی حذف می‌شود؛ بک‌آپ ارتقا نیز این توکن قدیمی را کپی نمی‌کند.
  4. برای چرخش امن اعتبارنامه، ابتدا یک توکن API اختصاصی جدید در پنل اصلی 3X-UI بسازید، آن را در همین بخش وارد و دوباره «آزمایش و ذخیره اتصال» را اجرا کنید. پس از تأیید موفقیت، توکن قدیمی را در 3X-UI باطل کنید. نسخه قبلی توکن ممکن است در بک‌آپ‌های قدیمی‌تر یا نسخه‌های قبلی secrets باقی مانده باشد؛ باطل‌کردن آن ضروری است. توکن جدید فقط در License API باقی می‌ماند.
- 
+
  تغییر رفتار مهم:
 @@ -26,3 +26,6 @@
  این بسته کد برنامه را به‌روزرسانی می‌کند؛ دیتابیس نمایندگی، فایل secrets و اعتبارنامه SSH در اسکریپت ارتقا پشتیبان‌گیری و حفظ می‌شوند. در صورت شکست ارتقا، کد و تنظیمات سرویس/Nginx قبلی به‌صورت خودکار بازگردانده می‌شوند.
- 
+
  محدودیت امنیتی: کنترل مرکزی از دور زدن سقف ظرفیت با دستکاری صرفاً سورس یا دیتابیس برنامه نمایندگی جلوگیری می‌کند. در برابر مالک root سروری که خود پنل سنایی و زیرساخت را کنترل می‌کند، امنیت مطلق قابل تضمین نیست.
 +
 +
@@ -49,12 +49,12 @@
 +be36cb91ccd46c51b12d9f3064a98db95e3843deb828053008210f5ad76b2c8c  ./install.sh
 +0a2fadafbdd56463c60021987611af0cb8c52d6ecb6c0d5a9a5dd95d8d567590  ./payload/xray-reseller/backend/main.py
 +df53efe70df7080dc503922e808ac831adaf757620d50751dbc13386601a6b6b  ./payload/xray-reseller/backend/requirements.txt
-+8655a8df93948901622ac00d7509bb8ce9b59811a511c4bfe850dcfd533b2a05  ./payload/xray-reseller/frontend/app.js
++20fcc466a444e04b660456f94120f9d206f476b01bcbb1b15203d23a69f5f31f  ./payload/xray-reseller/frontend/app.js
 +bd12d9b752aa6524ab831640770872b16556b86072966952f5a02f7af2ca21aa  ./payload/xray-reseller/frontend/index.html
 +13a97257b57669c687792840847e2b884b14b1f21b720b8db2948304deba290d  ./payload/xray-reseller/frontend/style.css
 +a5fc1748d9d1d295b1536fc406145fc7f0455716b248fe53d146b7019cc8fb1c  ./payload/xray-reseller/install-qos-agent.sh
 +77402b3829be97ffe95758b389e13202f86e79a4708ce355f1c780aad42d3a9a  ./payload/xray-reseller/xray-reseller-qos-agent.py
-+738cd655bbf92db97e38cb5ba2e3914944b7bc8945192ff54a9cbbbe96b4b8c8  ./upgrade.sh
++738cd655bbf92db95e38cb5ba2e3914944b7bc8945192ff54a9cbbbe96b4b8c8  ./upgrade.sh
 --- a/VERSION.txt
 +++ b/VERSION.txt
 @@ -1 +1 @@
