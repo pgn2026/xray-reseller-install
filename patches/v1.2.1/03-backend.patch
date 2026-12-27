@@ -1,6 +1,6 @@
 --- a/payload/xray-reseller/backend/main.py
 +++ b/payload/xray-reseller/backend/main.py
-@@ -68,7 +68,7 @@
+@@ -68,14 +68,14 @@
  else:
      keyring = None
  
@@ -9,6 +9,15 @@
  
  LICENSE_VERIFY_INTERVAL_SECONDS = 300
  LICENSE_OFFLINE_GRACE_SECONDS = 72 * 60 * 60
+ LICENSE_INSTANCE_SETTING = "license_instance_id"
+ # Vendor-fixed License API and Ed25519 trust anchor. These are public identifiers, not secrets.
+-LICENSE_CENTER_BASE_URL = "https://license-api.jetgaam.ir:9443"
+-LICENSE_CENTER_PUBLIC_KEY = "iWQFjHsBvYkFvq4C_wy21yPKiSo4Q4iVwSuhX2V068I"
++LICENSE_CENTER_BASE_URL = os.environ.get("XRAY_LICENSE_API_URL", "https://license-api.jetgaam.ir:9443").strip().rstrip("/")
++LICENSE_CENTER_PUBLIC_KEY = os.environ.get("XRAY_LICENSE_PUBLIC_KEY", "").strip()
+ SETUP_TOKEN_ENV = "XRAY_RESELLER_SETUP_TOKEN"
+ _license_verify_lock = asyncio.Lock()
+
 @@ -654,7 +654,7 @@
                  "instance_id": instance_id,
                  "hostname": socket.getfqdn() or os.environ.get("COMPUTERNAME", "local"),
@@ -40,4 +49,3 @@
 +    <main class="main"><div class="topbar"><div><div class="eyebrow">مدیریت سرویس‌ها / ${isAdmin?'مدیر کل':'نماینده'}</div><h1 class="page-title" id="page-title">داشبورد</h1></div><div class="top-actions"><span class="pill">● پنل محلی فعال</span><button id="logout" class="btn btn-ghost">خروج</button></div></div><div id="page-content"></div><div class="footer-note">XRAY RESELLER · نسخه ۱.۲.۱</div></main>
    </div>`;
    document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));
-   document.getElementById('logout').addEventListener('click',async()=>{stopLiveSpeedPolling();try{await api('/api/logout',{method:'POST'});}catch{} currentUser=null; showLogin();});
