@@ -350,12 +350,82 @@ PY_TRANSLATED_MANIFEST
   bash -n "$INSTALL_SCRIPT" || fail "The translated installer failed Bash syntax validation. No installation was started."
 }
 
+
+patch_standalone_certbot() {
+  python3 - "$INSTALL_SCRIPT" "$PACKAGE_DIR/SHA256SUMS.txt" <<'PY_STANDALONE'
+from pathlib import Path
+import hashlib
+import re
+import sys
+
+installer = Path(sys.argv[1])
+manifest = Path(sys.argv[2])
+source = installer.read_text(encoding="utf-8")
+
+old = '  /usr/local/bin/certbot certonly --webroot -w /var/www/certbot -d "$DOMAIN" --email "$LE_EMAIL" --agree-tos --non-interactive --keep-until-expiring'
+new = r'''  # HTTP-01 standalone has proven more reliable on servers where the webroot
+  # validation endpoint is reachable locally but not from all CA validators.
+  # Nginx serves the License Center/API too, so announce and minimize the outage.
+  printf '\\nWARNING: Nginx will be stopped briefly while the certificate is issued.\\n'
+  printf 'The License Center and License API HTTPS proxy may be temporarily unavailable; X-UI on 443 is not affected.\\n'
+  systemctl stop nginx
+  CERTBOT_STANDALONE_STATUS=0
+  if /usr/local/bin/certbot certonly \\
+      --standalone \\
+      --preferred-challenges http \\
+      --http-01-port 80 \\
+      --pre-hook "systemctl stop nginx" \\
+      --post-hook "systemctl start nginx" \\
+      --cert-name "$DOMAIN" \\
+      -d "$DOMAIN" \\
+      --email "$LE_EMAIL" \\
+      --agree-tos \\
+      --non-interactive \\
+      --keep-until-expiring; then
+    CERTBOT_STANDALONE_STATUS=0
+  else
+    CERTBOT_STANDALONE_STATUS=$?
+  fi
+
+  # Always restore the shared reverse proxy before reporting a Certbot error.
+  systemctl start nginx || die "Certificate request finished, but Nginx could not be restarted. Run: systemctl start nginx"
+  if [[ "$CERTBOT_STANDALONE_STATUS" -ne 0 ]]; then
+    die "Let's Encrypt certificate request failed. Nginx has been restarted. Check public DNS and inbound TCP port 80, then rerun the installer."
+  fi
+'''
+if old in source:
+    source = source.replace(old, new, 1)
+elif "--standalone" not in source or "CERTBOT_STANDALONE_STATUS" not in source:
+    raise SystemExit("Expected original webroot Certbot command was not found; refusing to patch.")
+
+installer.write_text(source, encoding="utf-8")
+
+content = manifest.read_text(encoding="utf-8")
+digest = hashlib.sha256(installer.read_bytes()).hexdigest()
+pattern = r"^[0-9a-f]{64}  \\./install\\.sh$"
+content, count = re.subn(pattern, f"{digest}  ./install.sh", content, flags=re.MULTILINE)
+if count != 1:
+    raise SystemExit(f"Expected one checksum entry for ./install.sh, found {count}.")
+manifest.write_text(content, encoding="utf-8")
+PY_STANDALONE
+
+  bash -n "$INSTALL_SCRIPT" || fail "Standalone Certbot installer patch failed Bash syntax validation."
+
+  (
+    cd "$PACKAGE_DIR"
+    sha256sum --check SHA256SUMS.txt || fail "Internal package checksum verification failed after standalone Certbot patch."
+  )
+
+  printf '\nStandalone Certbot mode enabled; Nginx restoration and renewal hooks are configured.\\n'
+}
+
 show_menu
 case "$ACTION" in
   install)
     download_and_verify_package
     patch_vazirmatn_csp
     make_install_prompts_english
+    patch_standalone_certbot
     printf '\nVerified package SHA256:\n'
     sha256sum "$TMP_DIR/$BASE_ZIP_NAME"
     printf '\nA new empty SQLite database will be installed. Existing databases will never be overwritten.\n'
