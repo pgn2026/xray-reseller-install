@@ -36,11 +36,9 @@ Always keep an independent backup before upgrading.
 - `install-from-github.sh` — GitHub bootstrap installer.
 - `xray-reseller-ubuntu-v1.2.2-central-broker.zip` — complete v1.2.2 package.
 - `SHA256SUMS-v1.2.2.txt` — v1.2.2 archive checksum.
-- `xray-reseller-ubuntu-v1.2.0-central-broker.zip` — retained historical base archive.
 - `patches/v1.2.1/` — retained historical patches.
-- `SHA256SUMS.txt` — historical base archive checksum.
 
-The current bootstrap installer uses the complete v1.2.2 archive.
+The current bootstrap installer uses the complete v1.2.2 archive. The old v1.2.0 ZIP has been removed. The v1.2.1 patch files remain for historical reference only.
 
 ## Security
 
