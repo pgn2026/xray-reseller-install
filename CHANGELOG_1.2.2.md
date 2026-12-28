@@ -12,6 +12,7 @@
 - Updated automatic frontend list refresh.
 - Added a clean database template for fresh installations.
 - Updated the GitHub bootstrap installer to download and verify the complete v1.2.2 archive.
+- Changed fresh-install certificate issuance to Certbot standalone HTTP-01, with a guarded temporary Nginx stop/start and automatic renewal hooks.
 - Retained the v1.2.0 base archive and v1.2.1 patches for historical reference.
 
 ## Database safety
