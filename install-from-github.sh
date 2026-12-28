@@ -363,25 +363,14 @@ manifest = Path(sys.argv[2])
 source = installer.read_text(encoding="utf-8")
 
 old = '  /usr/local/bin/certbot certonly --webroot -w /var/www/certbot -d "$DOMAIN" --email "$LE_EMAIL" --agree-tos --non-interactive --keep-until-expiring'
-new = r'''  # HTTP-01 standalone has proven more reliable on servers where the webroot
-  # validation endpoint is reachable locally but not from all CA validators.
-  # Nginx serves the License Center/API too, so announce and minimize the outage.
-  printf '\\nWARNING: Nginx will be stopped briefly while the certificate is issued.\\n'
-  printf 'The License Center and License API HTTPS proxy may be temporarily unavailable; X-UI on 443 is not affected.\\n'
+new = r'''  # Standalone HTTP-01 is used because webroot validation failed even though
+  # the challenge file was reachable through the local Nginx endpoint.
+  # Nginx also proxies License Center/API, so warn and keep the outage brief.
+  printf '\nWARNING: Nginx will be stopped briefly while the certificate is issued.\n'
+  printf 'License Center and License API HTTPS access may pause briefly; X-UI on 443 is not affected.\n'
   systemctl stop nginx
   CERTBOT_STANDALONE_STATUS=0
-  if /usr/local/bin/certbot certonly \\
-      --standalone \\
-      --preferred-challenges http \\
-      --http-01-port 80 \\
-      --pre-hook "systemctl stop nginx" \\
-      --post-hook "systemctl start nginx" \\
-      --cert-name "$DOMAIN" \\
-      -d "$DOMAIN" \\
-      --email "$LE_EMAIL" \\
-      --agree-tos \\
-      --non-interactive \\
-      --keep-until-expiring; then
+  if /usr/local/bin/certbot certonly --standalone --preferred-challenges http --http-01-port 80 --pre-hook "systemctl stop nginx" --post-hook "systemctl start nginx" --cert-name "$DOMAIN" -d "$DOMAIN" --email "$LE_EMAIL" --agree-tos --non-interactive --keep-until-expiring; then
     CERTBOT_STANDALONE_STATUS=0
   else
     CERTBOT_STANDALONE_STATUS=$?
@@ -402,10 +391,10 @@ installer.write_text(source, encoding="utf-8")
 
 content = manifest.read_text(encoding="utf-8")
 digest = hashlib.sha256(installer.read_bytes()).hexdigest()
-pattern = r"^[0-9a-f]{64}  \\./install\\.sh$"
+pattern = r"^[0-9a-f]{64}  \./install\.sh$"
 content, count = re.subn(pattern, f"{digest}  ./install.sh", content, flags=re.MULTILINE)
 if count != 1:
-    raise SystemExit(f"Expected one checksum entry for ./install.sh, found {count}.")
+    raise SystemExit(f"Expected exactly one checksum entry for ./install.sh, found {count}.")
 manifest.write_text(content, encoding="utf-8")
 PY_STANDALONE
 
@@ -416,9 +405,8 @@ PY_STANDALONE
     sha256sum --check SHA256SUMS.txt || fail "Internal package checksum verification failed after standalone Certbot patch."
   )
 
-  printf '\nStandalone Certbot mode enabled; Nginx restoration and renewal hooks are configured.\\n'
+  printf '\nStandalone Certbot mode enabled; Nginx restoration and renewal hooks are configured.\n'
 }
-
 show_menu
 case "$ACTION" in
   install)
