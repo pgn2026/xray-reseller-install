@@ -17,6 +17,8 @@ The bootstrap installer downloads the complete v1.2.2 archive and verifies its S
 
 Choose fresh installation or upgrade from its menu.
 
+For domain-based fresh installations, the bootstrap installer configures Certbot HTTP-01 in standalone mode. It briefly stops Nginx to free TCP port 80, then starts Nginx again. The License Center and License API reverse-proxy endpoints may be briefly unavailable during certificate issuance; X-UI on TCP 443 is not affected. The certificate renewal configuration includes Nginx stop/start hooks. Ensure the domain resolves to this server and inbound TCP 80 is reachable from the public Internet.
+
 ## Upgrade safety
 
 The upgrade procedure preserves the existing reseller database and configuration and creates backups before updating application files.
