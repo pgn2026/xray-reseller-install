@@ -1,59 +1,53 @@
-# Xray Reseller — Public GitHub Installer
-
-This repository publishes the Xray Reseller panel only. The central License API source and installation archive are maintained separately and are not published here.
+# Xray Reseller — Central License Broker
 
 ## Current release
 
-- Reseller panel: **1.2.1 Central License Broker**
-- Base archive: v1.2.0 (retained as the verified patch base)
-- Release patch set: `patches/v1.2.1/`
-- Supported OS: Ubuntu 22.04 or newer
-- Database: SQLite
+- Reseller panel: **1.2.2**
+- Required License API: **1.3.1**
+- Release archive: `xray-reseller-ubuntu-v1.2.2-central-broker.zip`
+- Checksum: `SHA256SUMS-v1.2.2.txt`
 
-The v1.2.1 release is reconstructed by the GitHub installer from the existing v1.2.0 archive and four small, SHA-256-verified patches. After applying the patches, the installer verifies every file against the v1.2.1 package manifest and checks the version string before running any installer or upgrade script.
+## Installation
 
-## Important: this repository is public
+Run the GitHub bootstrap installer on Ubuntu:
 
-Anyone can download and inspect the panel source. Never commit API management tokens, private signing keys, customer databases, SSH private keys, setup tokens, or server backups to this repository. Do not put a personal GitHub access token in an installation command.
+`bash install-from-github.sh`
 
-## Install or update
+The bootstrap installer downloads the complete v1.2.2 archive and verifies its SHA-256 checksum and package manifest.
 
-Use the root-level `install-from-github.sh` script. It downloads the verified base archive and patch set over HTTPS, checks their SHA-256 hashes, reconstructs the v1.2.1 package, validates its internal manifest, and displays this menu:
+Choose fresh installation or upgrade from its menu.
 
-1. **Install** — fresh installation. Existing databases are not overwritten.
-2. **Update** — updates an existing panel. The upgrade script creates a protected backup and preserves reseller SQLite data, configuration, and SSH credentials.
-3. **Uninstall** — removes the reseller application, service, Nginx site configuration, and environment file. A protected backup is created by default. Permanent data deletion requires a separate confirmation.
-4. **Exit** — quit without making changes.
+## Upgrade safety
 
-The uninstall option does not uninstall shared system packages, remove the shared Nginx installation, delete Certbot certificates, or modify the central License API.
+The upgrade procedure preserves the existing reseller database and configuration and creates backups before updating application files.
 
-### One-command launcher
+Fresh installations use the clean database template included in the release. It contains no production customer data.
 
-Replace `OWNER` and `REPO` with the GitHub owner and repository name:
+Always keep an independent backup before upgrading.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/install-from-github.sh -o /tmp/xray-reseller-install.sh && sudo bash /tmp/xray-reseller-install.sh OWNER REPO main
-```
+## Installation order
 
-All interactive prompts are handled by the package installer. For a public HTTPS panel, point the domain to this VPS and make the required firewall ports available. For private access, leave the domain prompt blank and use an SSH tunnel.
+1. Install or upgrade License API to version **1.3.1**.
+2. Verify that its health endpoint is reachable over valid HTTPS.
+3. Install or upgrade Xray Reseller to version **1.2.2**.
 
-## Release files
+## Repository contents
 
-- `xray-reseller-ubuntu-v1.2.0-central-broker.zip` — verified base archive used to build v1.2.1.
-- `SHA256SUMS.txt` — SHA-256 for the base archive.
-- `patches/v1.2.1/` — four release patches and their SHA-256 manifest.
-- `install-from-github.sh` — verified installer and management menu.
+- `install-from-github.sh` — GitHub bootstrap installer.
+- `xray-reseller-ubuntu-v1.2.2-central-broker.zip` — complete v1.2.2 package.
+- `SHA256SUMS-v1.2.2.txt` — v1.2.2 archive checksum.
+- `xray-reseller-ubuntu-v1.2.0-central-broker.zip` — retained historical base archive.
+- `patches/v1.2.1/` — retained historical patches.
+- `SHA256SUMS.txt` — historical base archive checksum.
 
-## v1.2.1 Central License Broker
+The current bootstrap installer uses the complete v1.2.2 archive.
 
-The reseller panel stores only a scoped node bearer token after central registration. The main Senayi/XUI API credential is sent to the License API over HTTPS and encrypted at rest there; reseller XUI requests are proxied through the License API broker. The broker centrally checks license status and live reseller capacity, and restricts operations and editable fields.
+## Security
 
-The v1.2.1 installer and upgrade script read the configured License API base URL and fetch its Ed25519 public key through HTTPS. The public key is validated and pinned in the reseller environment. The private signing key remains only on the License API server. This supports a fresh License API installation with a newly generated signing key.
+Never upload production databases, database backups, .env files, private keys, API tokens, passwords, logs, or customer data.
 
-**Upgrade order:** first install License API v1.3.0 Central Broker on its own VPS. Then run the reseller GitHub installer and choose **Update** for an existing reseller panel, or **Install** for a fresh reseller panel. After updating, open the reseller panel's main Senayi connection settings, enter a dedicated XUI API token, and test/save the connection. Revoke the previous XUI token only after the new connection succeeds.
+Only clean database templates for fresh installations may be included.
 
-Do not use the reseller v1.2.1 package until License API v1.3.0 is installed and reachable over valid HTTPS.
+## Release notes
 
-## License
-
-Proprietary software. All rights reserved. Do not redistribute without permission.
+See `CHANGELOG_1.2.2.md`.

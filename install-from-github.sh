@@ -23,7 +23,7 @@ SETUP_TOKEN_FILE="/root/xray-reseller-setup-token.txt"
 NGINX_SITE="/etc/nginx/sites-available/xray-reseller.conf"
 NGINX_ACME_SITE="/etc/nginx/sites-available/xray-reseller-acme.conf"
 NGINX_LIMITS="/etc/nginx/conf.d/xray-reseller-rate-limit.conf"
-BASE_ZIP_NAME="xray-reseller-ubuntu-v1.2.0-central-broker.zip"
+BASE_ZIP_NAME="xray-reseller-ubuntu-v1.2.2-central-broker.zip"
 BASE="https://raw.githubusercontent.com/${OWNER}/${REPO}/${REF}"
 TMP_DIR=""
 
@@ -128,51 +128,36 @@ prepare_download_tools() {
 download_and_verify_package() {
   prepare_download_tools
   TMP_DIR="$(mktemp -d /tmp/xray-reseller-github-install.XXXXXX)"
-  PATCH_TMP="$TMP_DIR/patches"
-  mkdir -p "$PATCH_TMP"
 
-  printf '\nPreparing Xray Reseller v1.2.1 from the verified v1.2.0 base and release patches...\n'
+  printf '\nPreparing Xray Reseller v1.2.2 from the verified release archive...\n'
   curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
     "$BASE/$BASE_ZIP_NAME" -o "$TMP_DIR/$BASE_ZIP_NAME"
   curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
-    "$BASE/SHA256SUMS.txt" -o "$TMP_DIR/SHA256SUMS.txt"
+    "$BASE/SHA256SUMS-v1.2.2.txt" -o "$TMP_DIR/SHA256SUMS-v1.2.2.txt"
 
   (
     cd "$TMP_DIR"
-    grep -F "  $BASE_ZIP_NAME" SHA256SUMS.txt >/dev/null || fail "Base package checksum entry is missing."
-    sha256sum --check SHA256SUMS.txt || fail "Base package SHA256 verification failed. Do not run this package."
+    grep -F "  $BASE_ZIP_NAME" SHA256SUMS-v1.2.2.txt >/dev/null || fail "Release archive checksum entry is missing."
+    sha256sum --check SHA256SUMS-v1.2.2.txt || fail "Release archive SHA256 verification failed. Do not run this package."
   )
-  unzip -tq "$TMP_DIR/$BASE_ZIP_NAME" || fail "Base ZIP archive is corrupted."
+
+  unzip -tq "$TMP_DIR/$BASE_ZIP_NAME" || fail "Release ZIP archive is corrupted."
   unzip -q "$TMP_DIR/$BASE_ZIP_NAME" -d "$TMP_DIR/package"
 
   INSTALL_SCRIPT="$(find "$TMP_DIR/package" -mindepth 2 -maxdepth 3 -type f -name install.sh -print -quit)"
-  [[ -n "$INSTALL_SCRIPT" ]] || fail "install.sh not found inside the base package."
+  [[ -n "$INSTALL_SCRIPT" ]] || fail "install.sh not found inside the release package."
   PACKAGE_DIR="$(dirname "$INSTALL_SCRIPT")"
 
-  curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
-    "$BASE/patches/v1.2.1/SHA256SUMS.txt" -o "$PATCH_TMP/SHA256SUMS.txt"
-  local patch_file
-  for patch_file in 01-metadata.patch 02-installer.patch 03-backend.patch 04-upgrade.patch; do
-    curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
-      "$BASE/patches/v1.2.1/$patch_file" -o "$PATCH_TMP/$patch_file"
-  done
-  (
-    cd "$PATCH_TMP"
-    sha256sum --check SHA256SUMS.txt || fail "Release patch checksum verification failed."
-  )
-
-  for patch_file in 01-metadata.patch 02-installer.patch 03-backend.patch 04-upgrade.patch; do
-    ( cd "$PACKAGE_DIR" && patch --batch --forward -p1 < "$PATCH_TMP/$patch_file" ) || fail "Could not apply release patch: $patch_file"
-  done
   (
     cd "$PACKAGE_DIR"
-    sha256sum --check SHA256SUMS.txt || fail "Rebuilt v1.2.1 package file verification failed."
-    grep -qx 'Xray Reseller 1.2.1' VERSION.txt || fail "Rebuilt package version is not 1.2.1."
+    [[ -f SHA256SUMS.txt ]] || fail "Internal package checksum manifest is missing."
+    sha256sum --check SHA256SUMS.txt || fail "Internal package integrity verification failed."
+    grep -qx 'Xray Reseller 1.2.2' VERSION.txt || fail "Unexpected reseller package version."
   )
 
-  [[ -f "$PACKAGE_DIR/payload/xray-reseller/backend/main.py" ]] || fail "Reseller backend is missing after patching."
+  [[ -f "$PACKAGE_DIR/payload/xray-reseller/backend/main.py" ]] || fail "Reseller backend is missing."
+  [[ -f "$PACKAGE_DIR/database-templates/xray_reseller.db" ]] || fail "Empty SQLite database template is missing."
 }
-
 patch_vazirmatn_csp() {
   python3 - "$PACKAGE_DIR/install.sh" "$PACKAGE_DIR/upgrade.sh" <<'PY_FONT'
 from pathlib import Path
@@ -330,7 +315,7 @@ replacements = [
     ("گزارش نصب:", "Installation log:"),
     ("آدرس پایه License API [${API}]: ", "License API base URL [${API}]: "),
     ("آدرس License API باید HTTPS معتبر و بدون query/fragment باشد.", "License API address must use valid HTTPS and contain no query or fragment."),
-    ("ابتدا License API را به نسخه 1.3.0 ارتقا دهید؛ این نسخه پنل به واسط مرکزی نیاز دارد.", "Upgrade the central License API to version 1.3.0 first; this reseller release requires the central broker."),
+    ("ابتدا License API را به نسخه 1.3.1 ارتقا دهید؛ این نسخه پنل به واسط مرکزی نیاز دارد.", "Upgrade the central License API to version 1.3.1 first; this reseller release requires the central broker."),
     ("کلید عمومی Ed25519 از License API قابل دریافت یا اعتبارسنجی نیست.", "The Ed25519 public key could not be retrieved or validated from the License API."),
     ("کلید عمومی License API خالی است.", "The License API public key is empty."),
     ("فهرست بررسی سلامت بسته پیدا نشد.", "Package integrity manifest was not found."),
