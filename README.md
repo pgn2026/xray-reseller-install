@@ -9,13 +9,13 @@
 
 ## Installation
 
-Run the GitHub bootstrap installer on Ubuntu:
+Run the dedicated management menu on Ubuntu:
 
-`bash install-from-github.sh`
+`sudo bash manage.sh`
 
-The bootstrap installer downloads the complete v1.2.2 archive and verifies its SHA-256 checksum and package manifest.
+The menu provides **Install**, **Update**, **Check service status**, **Uninstall**, and **Exit**. The older `install-from-github.sh` entry point opens the same menu.
 
-Choose fresh installation or upgrade from its menu.
+The installer downloads the complete v1.2.2 archive and verifies its SHA-256 checksum and package manifest.
 
 For domain-based fresh installations, the bootstrap installer configures Certbot HTTP-01 in standalone mode. It briefly stops Nginx to free TCP port 80, then starts Nginx again. The License Center and License API reverse-proxy endpoints may be briefly unavailable during certificate issuance; X-UI on TCP 443 is not affected. The certificate renewal configuration includes Nginx stop/start hooks. Ensure the domain resolves to this server and inbound TCP 80 is reachable from the public Internet.
 
