@@ -9,9 +9,12 @@
 
 ## Installation
 
-Run the dedicated management menu on Ubuntu:
+Run the dedicated management menu on Ubuntu. In an existing repository clone, refresh it first:
 
-`sudo bash manage.sh`
+```bash
+git pull --ff-only
+sudo bash manage.sh
+```
 
 The menu provides **Install**, **Update**, **Check service status**, **Uninstall**, and **Exit**. The older `install-from-github.sh` entry point opens the same menu.
 
