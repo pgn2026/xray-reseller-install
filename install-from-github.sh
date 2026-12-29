@@ -38,15 +38,17 @@ show_menu() {
   printf '========================================\n'
   printf '1) Install\n'
   printf '2) Update\n'
-  printf '3) Uninstall\n'
-  printf '4) Exit\n\n'
-  read -r -p 'Select an option [1-4]: ' ACTION
+  printf '3) Check service status\n'
+  printf '4) Uninstall\n'
+  printf '5) Exit\n\n'
+  read -r -p 'Select an option [1-5]: ' ACTION
   case "$ACTION" in
     1) ACTION="install" ;;
     2) ACTION="update" ;;
-    3) ACTION="uninstall" ;;
-    4) printf 'Cancelled.\n'; exit 0 ;;
-    *) printf 'Invalid selection. Please choose 1, 2, 3, or 4.\n'; show_menu ;;
+    3) ACTION="status" ;;
+    4) ACTION="uninstall" ;;
+    5) printf 'Cancelled.\n'; exit 0 ;;
+    *) printf 'Invalid selection. Please choose 1, 2, 3, 4, or 5.\n'; show_menu ;;
   esac
 }
 
@@ -106,6 +108,75 @@ uninstall_xray_reseller() {
 
   printf '\nXray Reseller has been uninstalled.\n'
   printf 'System packages, shared Nginx installation, and Certbot certificates were left untouched.\n'
+}
+
+
+show_xray_reseller_status() {
+  printf '\n========================================\n'
+  printf '       Xray Reseller Service Status\n'
+  printf '========================================\n'
+
+  if systemctl is-active --quiet xray-reseller.service; then
+    printf 'xray-reseller.service: ACTIVE\n'
+  else
+    printf 'xray-reseller.service: NOT ACTIVE\n'
+  fi
+  if systemctl is-enabled --quiet xray-reseller.service 2>/dev/null; then
+    printf 'Service startup: ENABLED\n'
+  else
+    printf 'Service startup: NOT ENABLED\n'
+  fi
+
+  if [[ -d "$APP_DIR" ]]; then printf 'Application files: FOUND\n'; else printf 'Application files: MISSING\n'; fi
+  if [[ -f "$ENV_FILE" ]]; then printf 'Environment configuration: FOUND (values hidden)\n'; else printf 'Environment configuration: MISSING\n'; fi
+  if [[ -f "$DATA_DIR/xray_reseller.db" ]]; then
+    printf 'Database: FOUND\n'
+    if command -v python3 >/dev/null 2>&1; then
+      python3 - "$DATA_DIR/xray_reseller.db" <<'PY_STATUS'
+import sqlite3, sys
+try:
+    db = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True, timeout=5)
+    result = db.execute("PRAGMA integrity_check").fetchone()[0]
+    db.close()
+    print("Database integrity:", result)
+except Exception as exc:
+    print("Database integrity: CHECK FAILED:", exc)
+PY_STATUS
+    fi
+  else
+    printf 'Database: MISSING\n'
+  fi
+
+  if command -v curl >/dev/null 2>&1 && systemctl is-active --quiet xray-reseller.service; then
+    HEALTH="$(curl -fsS --max-time 5 http://127.0.0.1:8000/api/health 2>/dev/null || true)"
+    if [[ -n "$HEALTH" ]]; then
+      printf 'Application health: %s\n' "$HEALTH"
+    else
+      printf 'Application health: FAILED (127.0.0.1:8000/api/health)\n'
+    fi
+  else
+    printf 'Application health: NOT CHECKED\n'
+  fi
+
+  if systemctl is-active --quiet nginx; then
+    printf 'Nginx: ACTIVE\n'
+  else
+    printf 'Nginx: NOT ACTIVE\n'
+  fi
+  if command -v nginx >/dev/null 2>&1 && nginx -t 2>&1; then
+    printf 'Nginx configuration: OK\n'
+  else
+    printf 'Nginx configuration: CHECK FAILED\n'
+  fi
+  if [[ -e /etc/nginx/sites-enabled/xray-reseller.conf ]]; then
+    printf 'Reseller Nginx site: ENABLED\n'
+  else
+    printf 'Reseller Nginx site: NOT ENABLED\n'
+  fi
+
+  printf '\nRecent service log (last 15 lines):\n'
+  journalctl -u xray-reseller.service -n 15 --no-pager 2>/dev/null || true
+  printf '\n'
 }
 
 prepare_download_tools() {
@@ -431,6 +502,9 @@ case "$ACTION" in
     printf '\nStarting the safe update. Existing SQLite data and credentials will be backed up and preserved.\n\n'
     bash "$PACKAGE_DIR/upgrade.sh"
     patch_installed_nginx_csp
+    ;;
+  status)
+    show_xray_reseller_status
     ;;
   uninstall)
     uninstall_xray_reseller
