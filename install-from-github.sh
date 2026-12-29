@@ -174,8 +174,6 @@ PY_STATUS
     printf 'Reseller Nginx site: NOT ENABLED\n'
   fi
 
-  printf '\nRecent service log (last 15 lines):\n'
-  journalctl -u xray-reseller.service -n 15 --no-pager 2>/dev/null || true
   printf '\n'
 }
 
