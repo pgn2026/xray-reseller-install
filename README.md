@@ -7,18 +7,29 @@
 - Release archive: `xray-reseller-ubuntu-v1.2.2-central-broker.zip`
 - Checksum: `SHA256SUMS-v1.2.2.txt`
 
-## Installation
+## Interactive management menu
 
-Run the dedicated management menu on Ubuntu. In an existing repository clone, refresh it first:
+The menu provides **Install**, **Update**, **Check service status**, **Uninstall**, and **Exit**. It manages Xray Reseller only; it does not manage License API, License Center, or X-UI.
+
+On a new Ubuntu server, download the menu script to a file and then run it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/pgn2026/xray-reseller-install/main/install-from-github.sh -o xray-reseller-menu.sh
+sudo bash ./xray-reseller-menu.sh
+```
+
+**Important:** Do not run this interactive menu using `curl ... | bash`. Piping the script into Bash can consume the terminal input, causing the menu to report `Invalid selection` instead of receiving your choice.
+
+On a server where this repository has already been cloned, use:
 
 ```bash
 git pull --ff-only
 sudo bash manage.sh
 ```
 
-The menu provides **Install**, **Update**, **Check service status**, **Uninstall**, and **Exit**. The older `install-from-github.sh` entry point opens the same menu.
-
 The installer downloads the complete v1.2.2 archive and verifies its SHA-256 checksum and package manifest.
+
+## Installation and certificate setup
 
 For domain-based fresh installations, the bootstrap installer configures Certbot HTTP-01 in standalone mode. It briefly stops Nginx to free TCP port 80, then starts Nginx again. The License Center and License API reverse-proxy endpoints may be briefly unavailable during certificate issuance; X-UI on TCP 443 is not affected. The certificate renewal configuration includes Nginx stop/start hooks. Ensure the domain resolves to this server and inbound TCP 80 is reachable from the public Internet.
 
@@ -38,7 +49,8 @@ Always keep an independent backup before upgrading.
 
 ## Repository contents
 
-- `install-from-github.sh` — GitHub bootstrap installer.
+- `install-from-github.sh` — GitHub bootstrap installer and interactive menu.
+- `manage.sh` — local menu launcher for an existing repository clone.
 - `xray-reseller-ubuntu-v1.2.2-central-broker.zip` — complete v1.2.2 package.
 - `SHA256SUMS-v1.2.2.txt` — v1.2.2 archive checksum.
 - `patches/v1.2.1/` — retained historical patches.
