@@ -36,3 +36,9 @@
 - Added local persistence and periodic reconciliation for a client's Inbound membership and Flow.
 - Updated delayed-start status/display handling so a negative `expiryTime` is not shown as expired.
 - The GitHub bootstrap installer applies the changes during both install and update, while preserving the existing reseller database.
+## Post-release fix — bulk user creation
+
+- Added bulk creation to the existing create-client form, with a configurable count from 2 to 50 and automatic numbered labels.
+- Reuses the validated single-client creation path for each user, preserving the existing quota, license, inbound, duration, first-use and Flow checks.
+- Stops on the first failure and reports partial completion without deleting users that were already created.
+- Applied by the GitHub management installer during both install and update; no database schema change is required.
