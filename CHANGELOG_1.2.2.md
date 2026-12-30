@@ -19,3 +19,10 @@
 - The fresh-install database template contains no production customer data.
 - The upgrade procedure preserves the existing reseller database and configuration.
 - No production database, credentials, environment files, or private signing keys are included.
+
+## Post-release fix — main-panel quota synchronization
+
+- The periodic managed-client sync now mirrors positive `totalGB` values edited in the main Senayi panel into the reseller database.
+- The synchronized quota is used for reseller allocation calculations and the daily usage snapshot.
+- Remote `totalGB=0` (unlimited) retains the existing finite local quota reservation; it is not converted into a zero-cost reseller allocation.
+- The GitHub bootstrap installer applies this verified patch during both install and update.
