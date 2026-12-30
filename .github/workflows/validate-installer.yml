@@ -56,14 +56,18 @@ jobs:
           fi
           bash -n "$INSTALL_SCRIPT"
           (cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS.txt)
-          echo "PACKAGE_DIR=$PACKAGE_DIR" >> "$GITHUB_ENV"
+          INSPECT_DIR="$RUNNER_TEMP/reseller-source"
+          mkdir -p "$INSPECT_DIR"
+          cp "$PACKAGE_DIR/payload/xray-reseller/backend/main.py" "$INSPECT_DIR/backend-main.py"
+          cp "$PACKAGE_DIR/payload/xray-reseller/frontend/app.js" "$INSPECT_DIR/frontend-app.js"
+          echo "INSPECT_DIR=$INSPECT_DIR" >> "$GITHUB_ENV"
       - name: Export application source snapshot for review
         uses: actions/upload-artifact@v4
         with:
           name: reseller-application-source
           path: |
-            ${{ env.PACKAGE_DIR }}/payload/xray-reseller/backend/main.py
-            ${{ env.PACKAGE_DIR }}/payload/xray-reseller/frontend/app.js
+            ${{ env.INSPECT_DIR }}/backend-main.py
+            ${{ env.INSPECT_DIR }}/frontend-app.js
           retention-days: 1
       - name: Apply patcher and validate the final package
         run: |
