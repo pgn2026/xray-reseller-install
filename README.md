@@ -50,6 +50,15 @@ The management installer applies a verified patch during both fresh installation
 
 The reseller stores the selected Inbound IDs and Flow, and its sync job refreshes the memberships from the main panel. Existing single-Inbound records are migrated to a one-item Inbound list automatically. The central License API management menu must also be updated so its broker allowlist accepts the Flow field.
 
+## Bulk user creation
+
+The create-client form supports single-user creation and bulk creation. Quantity `1` keeps the standard single-user behavior; quantities from 2 to 50 create a numbered batch.
+
+- Enter an English prefix. Labels are generated automatically, for example `customer01`, `customer02`, and so on.
+- All users in a batch share the selected Inbounds, quota, duration, Start After First Use setting, and Flow.
+- Each user is created through the normal server-side client-creation flow, so reseller quota and license capacity checks still apply to every user.
+- If quota or license capacity runs out during a batch, creation stops. Previously created users are kept, and the result reports the number created and the reason for stopping.
+
 ## Upgrade safety
 
 The upgrade procedure preserves the existing reseller database and configuration and creates backups before updating application files.
