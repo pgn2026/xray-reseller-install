@@ -56,6 +56,22 @@ jobs:
           fi
           bash -n "$INSTALL_SCRIPT"
           (cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS.txt)
+      - name: Apply patcher and validate the final package
+        run: |
+          sha256sum --check SHA256SUMS-v1.2.2.txt
+          mkdir -p /tmp/reseller-package
+          unzip -q xray-reseller-ubuntu-v1.2.2-central-broker.zip -d /tmp/reseller-package
+          INSTALL_SCRIPT="$(find /tmp/reseller-package -type f -name install.sh -print -quit)"
+          test -n "$INSTALL_SCRIPT"
+          PACKAGE_DIR="$(dirname "$INSTALL_SCRIPT")"
+          fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+          source <(sed -n '/^patch_managed_client_quota_sync()/,/^patch_client_creation_options()/p' install-from-github.sh | sed '$d')
+          patch_managed_client_quota_sync
+          python patch-client-options.py "$PACKAGE_DIR"
+          python -m py_compile "$PACKAGE_DIR/payload/xray-reseller/backend/main.py"
+          FRONTEND="$PACKAGE_DIR/payload/xray-reseller/frontend/app.js"
+          node --check "$FRONTEND"
+          (cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS.txt)
           python - "$PACKAGE_DIR/payload/xray-reseller/backend/main.py" "$PACKAGE_DIR/payload/xray-reseller/frontend/app.js" <<'PY_DATABASE_FEATURE'
           from pathlib import Path
           import sys
@@ -86,19 +102,3 @@ jobs:
                   raise SystemExit("Missing database backup/restore UI feature: " + marker)
           print("Database backup/restore guards and administrator UI checks passed.")
           PY_DATABASE_FEATURE
-      - name: Apply patcher and validate the final package
-        run: |
-          sha256sum --check SHA256SUMS-v1.2.2.txt
-          mkdir -p /tmp/reseller-package
-          unzip -q xray-reseller-ubuntu-v1.2.2-central-broker.zip -d /tmp/reseller-package
-          INSTALL_SCRIPT="$(find /tmp/reseller-package -type f -name install.sh -print -quit)"
-          test -n "$INSTALL_SCRIPT"
-          PACKAGE_DIR="$(dirname "$INSTALL_SCRIPT")"
-          fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
-          source <(sed -n '/^patch_managed_client_quota_sync()/,/^patch_client_creation_options()/p' install-from-github.sh | sed '$d')
-          patch_managed_client_quota_sync
-          python patch-client-options.py "$PACKAGE_DIR"
-          python -m py_compile "$PACKAGE_DIR/payload/xray-reseller/backend/main.py"
-          FRONTEND="$PACKAGE_DIR/payload/xray-reseller/frontend/app.js"
-          node --check "$FRONTEND"
-          (cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS.txt)
