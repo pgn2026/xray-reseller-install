@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory(prefix="xray-reseller-db-test-") as temp:
         """
         CREATE TABLE users(
             id INTEGER PRIMARY KEY, username TEXT, display_name TEXT,
-            password_hash TEXT, role TEXT, active INTEGER, created_at TEXT
+            password_hash TEXT, role TEXT, quota_gb INTEGER, active INTEGER, created_at TEXT
         );
         CREATE TABLE sessions(token_hash TEXT, user_id INTEGER, expires_at TEXT);
         CREATE TABLE settings(key TEXT, value TEXT);
@@ -101,7 +101,7 @@ with tempfile.TemporaryDirectory(prefix="xray-reseller-db-test-") as temp:
         CREATE TABLE usage_daily(id INTEGER PRIMARY KEY, client_id INTEGER, reseller_id INTEGER, day TEXT, used_bytes INTEGER, quota_gb INTEGER);
         CREATE TABLE qos_inbound_limits(inbound_id INTEGER PRIMARY KEY, port INTEGER, download_mbps REAL, upload_mbps REAL, active INTEGER, updated_at TEXT);
         CREATE TABLE marker(value TEXT);
-        INSERT INTO users VALUES(1, 'admin', 'Admin', 'hash', 'admin', 1, '2026-01-01');
+        INSERT INTO users VALUES(1, 'admin', 'Admin', 'hash', 'admin', 100, 1, '2026-01-01');
         INSERT INTO settings VALUES('restore-test', 'snapshot-value');
         INSERT INTO marker VALUES('snapshot-value');
         """
@@ -164,7 +164,7 @@ with tempfile.TemporaryDirectory(prefix="xray-reseller-db-test-") as temp:
         CREATE TABLE auth_throttle(scope_hash TEXT, window_started INTEGER, attempts INTEGER, blocked_until INTEGER);
         CREATE TABLE usage_daily(id INTEGER PRIMARY KEY, client_id INTEGER, reseller_id INTEGER, day TEXT, used_bytes INTEGER, quota_gb INTEGER);
         CREATE TABLE qos_inbound_limits(inbound_id INTEGER PRIMARY KEY, port INTEGER, download_mbps REAL, upload_mbps REAL, active INTEGER, updated_at TEXT);
-        INSERT INTO users VALUES(2, 'reseller', 'Reseller', 'hash', 'reseller', 1, '2026-01-01');
+        INSERT INTO users VALUES(2, 'reseller', 'Reseller', 'hash', 'reseller', 10, 1, '2026-01-01');
         """
     )
     con.commit()
