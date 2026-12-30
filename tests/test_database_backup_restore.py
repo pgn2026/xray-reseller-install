@@ -150,7 +150,7 @@ with tempfile.TemporaryDirectory(prefix="xray-reseller-db-test-") as temp:
         """
         CREATE TABLE users(
             id INTEGER PRIMARY KEY, username TEXT, display_name TEXT,
-            password_hash TEXT, role TEXT, active INTEGER, created_at TEXT
+            password_hash TEXT, role TEXT, quota_gb INTEGER, active INTEGER, created_at TEXT
         );
         CREATE TABLE sessions(token_hash TEXT, user_id INTEGER, expires_at TEXT);
         CREATE TABLE settings(key TEXT, value TEXT);
