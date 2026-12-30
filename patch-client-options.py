@@ -306,7 +306,56 @@ async def create_client(payload: ClientCreate, user: dict[str, Any] = Depends(cu
 
 
 '''
-backend = backend[:start] + new_endpoint + backend[end:]
+bulk_endpoint = '''@app.post("/api/clients/bulk")
+async def create_clients_bulk(payload: ClientBulkCreate, user: dict[str, Any] = Depends(current_user)):
+    if user["role"] != "reseller":
+        raise HTTPException(403, "ساخت کاربر فقط از حساب نماینده انجام می‌شود.")
+
+    suffix_width = len(str(payload.quantity))
+    created_users: list[dict[str, Any]] = []
+    failure: dict[str, Any] | None = None
+
+    # Reuse the normal, fully validated create flow for each generated label.
+    # This preserves per-user license, quota, inbound and remote error checks.
+    for index in range(1, payload.quantity + 1):
+        label = f"{payload.prefix}{index:0{suffix_width}d}"
+        try:
+            result = await create_client(
+                ClientCreate(
+                    label=label,
+                    inbound_ids=payload.inbound_ids,
+                    quota_gb=payload.quota_gb,
+                    duration_days=payload.duration_days,
+                    start_after_first_use=payload.start_after_first_use,
+                    flow=payload.flow,
+                ),
+                user,
+            )
+            created_users.append({
+                "label": label,
+                "email": result.get("email", ""),
+                "subscription_url": result.get("subscription_url", ""),
+            })
+        except HTTPException as exc:
+            failure = {
+                "label": label,
+                "status_code": exc.status_code,
+                "message": str(exc.detail),
+            }
+            break
+
+    return {
+        "success": len(created_users) == payload.quantity,
+        "requested": payload.quantity,
+        "created": len(created_users),
+        "failed_label": failure["label"] if failure else "",
+        "error": failure["message"] if failure else "",
+        "users": created_users,
+    }
+
+
+'''
+backend = backend[:start] + new_endpoint + bulk_endpoint + backend[end:]
 
 expiry_old = "  const expiry=c.expiry_time?esc(new Date(c.expiry_time).toLocaleString('fa-IR')):'بدون انقضا';"
 expiry_new = "  const expiry=Number(c.expiry_time)<0?'شروع پس از اولین استفاده · '+Math.round(Math.abs(Number(c.expiry_time))/86400000)+' روز':c.expiry_time?esc(new Date(c.expiry_time).toLocaleString('fa-IR')):'بدون انقضا';"
