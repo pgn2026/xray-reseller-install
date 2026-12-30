@@ -25,6 +25,7 @@ NGINX_ACME_SITE="/etc/nginx/sites-available/xray-reseller-acme.conf"
 NGINX_LIMITS="/etc/nginx/conf.d/xray-reseller-rate-limit.conf"
 BASE_ZIP_NAME="xray-reseller-ubuntu-v1.2.2-central-broker.zip"
 BASE="https://raw.githubusercontent.com/${OWNER}/${REPO}/${REF}"
+PATCH_CLIENT_OPTIONS_REF="b47619dc0c47c32b46886b8aeb2e6861b4d1e1dd"
 TMP_DIR=""
 
 cleanup() {
@@ -373,7 +374,7 @@ patch_client_creation_options() {
   local patcher="$TMP_DIR/patch-client-options.py"
   local frontend_path="$PACKAGE_DIR/payload/xray-reseller/frontend/app.js"
   curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
-    "$BASE/patch-client-options.py" -o "$patcher"
+    "https://raw.githubusercontent.com/${OWNER}/${REPO}/${PATCH_CLIENT_OPTIONS_REF}/patch-client-options.py" -o "$patcher"
   python3 "$patcher" "$PACKAGE_DIR" || fail "Could not apply the client creation options patch."
 }
 
