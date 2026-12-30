@@ -571,6 +571,7 @@ async function removeSelectedClients(){
   if(!scope)return;
   const ids=[...scope.querySelectorAll('[data-client-select]:checked')].map(box=>Number(box.dataset.clientSelect)).filter(Number.isInteger);
   if(!ids.length)return;
+  if(ids.length>50){toast('در هر نوبت حداکثر ۵۰ کاربر را می‌توانید حذف کنید.','error');return;}
   if(!confirm('تعداد '+ids.length+' کاربر انتخاب شده است. این کاربران از پنل اصلی سنایی حذف می‌شوند و سهمیه رزروشده فقط پس از تأیید حذف آزاد خواهد شد. این عملیات قابل بازگشت نیست. ادامه می‌دهید؟'))return;
   const button=scope.querySelector('#bulk-delete-clients');
   if(button){button.disabled=true;button.textContent='در حال حذف '+ids.length+' کاربر...';}
