@@ -33,6 +33,27 @@ jobs:
         run: |
           bash -n install-from-github.sh
           bash -n manage.sh
+      - name: Test reseller Nginx upload-size patch
+        run: |
+          set -Eeuo pipefail
+          TEST_DIR="$(mktemp -d)"
+          export NGINX_SITE="$TEST_DIR/reseller.conf"
+          cat > "$NGINX_SITE" <<'EOF'
+          server {
+              listen 80;
+              add_header Content-Security-Policy "style-src 'self' 'unsafe-inline'; img-src 'self'";
+          }
+          server {
+              listen 9444 ssl;
+          }
+          EOF
+          nginx() { [[ "${1:-}" == "-t" ]]; }
+          systemctl() { return 0; }
+          source <(sed -n '/^patch_installed_nginx_csp()/,/^make_install_prompts_english()/p' install-from-github.sh | sed '$d')
+          NGINX_SITE="$NGINX_SITE"
+          patch_installed_nginx_csp
+          [[ "$(grep -c 'client_max_body_size 64m;' "$NGINX_SITE")" -eq 2 ]]
+          grep -Fq "https://fonts.googleapis.com" "$NGINX_SITE"
       - name: Test fixed License API installer default
         run: |
           set -Eeuo pipefail
