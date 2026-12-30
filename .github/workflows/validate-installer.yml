@@ -6,6 +6,7 @@ on:
     paths:
       - "install-from-github.sh"
       - "patch-client-options.py"
+      - "tests/test_database_backup_restore.py"
       - "xray-reseller-ubuntu-v1.2.2-central-broker.zip"
       - ".github/workflows/validate-installer.yml"
   pull_request:
@@ -102,3 +103,4 @@ jobs:
                   raise SystemExit("Missing database backup/restore UI feature: " + marker)
           print("Database backup/restore guards and administrator UI checks passed.")
           PY_DATABASE_FEATURE
+          python tests/test_database_backup_restore.py "$PACKAGE_DIR/payload/xray-reseller/backend/main.py"
