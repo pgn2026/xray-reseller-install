@@ -357,6 +357,61 @@ async def create_clients_bulk(payload: ClientBulkCreate, user: dict[str, Any] = 
 '''
 backend = backend[:start] + new_endpoint + bulk_endpoint + backend[end:]
 
+delete_anchor = backend.find('@app.get("/api/resellers")')
+delete_route = backend.find('@app.delete("/api/clients/{client_id}")')
+if delete_anchor < 0 or delete_route < 0 or delete_route >= delete_anchor:
+    raise SystemExit("Could not locate the existing single-client delete route.")
+
+bulk_delete_endpoint = '''@app.post("/api/clients/bulk-delete")
+async def delete_clients_bulk(payload: dict[str, Any], user: dict[str, Any] = Depends(current_user)):
+    raw_ids = payload.get("client_ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        raise HTTPException(400, "حداقل یک کاربر برای حذف انتخاب کنید.")
+    if len(raw_ids) > 50:
+        raise HTTPException(400, "در هر عملیات حداکثر ۵۰ کاربر را می‌توانید حذف کنید.")
+
+    client_ids: list[int] = []
+    for value in raw_ids:
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise HTTPException(400, "فهرست شناسه کاربران نامعتبر است.")
+        if value in client_ids:
+            raise HTTPException(400, "شناسه کاربر تکراری در فهرست وجود دارد.")
+        client_ids.append(value)
+
+    deleted_ids: list[int] = []
+    failures: list[dict[str, Any]] = []
+    for client_id in client_ids:
+        try:
+            # Reuse the existing delete path: it confirms remote deletion
+            # before removing the local record and releasing reserved quota.
+            await delete_client(client_id, user)
+            deleted_ids.append(client_id)
+        except HTTPException as exc:
+            failures.append({
+                "client_id": client_id,
+                "status_code": exc.status_code,
+                "message": str(exc.detail),
+            })
+        except Exception:
+            failures.append({
+                "client_id": client_id,
+                "status_code": 500,
+                "message": "خطای غیرمنتظره در حذف این کاربر؛ اطلاعات آن برای بررسی حفظ شد.",
+            })
+
+    return {
+        "success": len(deleted_ids) == len(client_ids),
+        "requested": len(client_ids),
+        "deleted": len(deleted_ids),
+        "deleted_ids": deleted_ids,
+        "failed": failures,
+        "message": f"{len(deleted_ids)} کاربر از {len(client_ids)} کاربر با موفقیت حذف شد.",
+    }
+
+
+'''
+backend = backend[:delete_anchor] + bulk_delete_endpoint + backend[delete_anchor:]
+
 expiry_old = "  const expiry=c.expiry_time?esc(new Date(c.expiry_time).toLocaleString('fa-IR')):'بدون انقضا';"
 expiry_new = "  const expiry=Number(c.expiry_time)<0?'شروع پس از اولین استفاده · '+Math.round(Math.abs(Number(c.expiry_time))/86400000)+' روز':c.expiry_time?esc(new Date(c.expiry_time).toLocaleString('fa-IR')):'بدون انقضا';"
 frontend = rep(frontend, expiry_old, expiry_new, "delayed-start expiry display")
