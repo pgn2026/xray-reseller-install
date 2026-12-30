@@ -46,31 +46,31 @@ jobs:
           main_path, manifest_path, package_dir = map(Path, sys.argv[1:])
           source = main_path.read_text(encoding="utf-8")
           old_sync = '''                status = "expired" if expiry and expiry <= int(datetime.now(timezone.utc).timestamp() * 1000) else "active"
-                          con.execute(
-                              "UPDATE managed_clients SET used_bytes=?, remote_enabled=?, sub_id=?, expiry_time=?, status=?, updated_at=? WHERE id=?",
-                              (used, int(enabled), sub_id, expiry, status, now_iso(), row["id"]),
-                          )
+                con.execute(
+                    "UPDATE managed_clients SET used_bytes=?, remote_enabled=?, sub_id=?, expiry_time=?, status=?, updated_at=? WHERE id=?",
+                    (used, int(enabled), sub_id, expiry, status, now_iso(), row["id"]),
+                )
           '''
           new_sync = '''                status = "expired" if expiry and expiry <= int(datetime.now(timezone.utc).timestamp() * 1000) else "active"
 
-                          # X-UI/Senayi reports totalGB in bytes. Mirror a positive
-                          # remote cap into the reseller database.
-                          remote_total_bytes = int(item.get("totalGB") or 0)
-                          if remote_total_bytes > 0:
-                              remote_quota_gb = (remote_total_bytes + GB - 1) // GB
-                          else:
-                              remote_quota_gb = int(row["quota_gb"])
+                # X-UI/Senayi reports totalGB in bytes. Mirror a positive
+                # remote cap into the reseller database.
+                remote_total_bytes = int(item.get("totalGB") or 0)
+                if remote_total_bytes > 0:
+                    remote_quota_gb = (remote_total_bytes + GB - 1) // GB
+                else:
+                    remote_quota_gb = int(row["quota_gb"])
 
-                          if remote_quota_gb != int(row["quota_gb"]):
-                              _sync_logger.info(
-                                  "Synchronized remote quota for %s: %s GB -> %s GB",
-                                  row["email"], row["quota_gb"], remote_quota_gb
-                              )
+                if remote_quota_gb != int(row["quota_gb"]):
+                    _sync_logger.info(
+                        "Synchronized remote quota for %s: %s GB -> %s GB",
+                        row["email"], row["quota_gb"], remote_quota_gb
+                    )
 
-                          con.execute(
-                              "UPDATE managed_clients SET quota_gb=?, used_bytes=?, remote_enabled=?, sub_id=?, expiry_time=?, status=?, updated_at=? WHERE id=?",
-                              (remote_quota_gb, used, int(enabled), sub_id, expiry, status, now_iso(), row["id"]),
-                          )
+                con.execute(
+                    "UPDATE managed_clients SET quota_gb=?, used_bytes=?, remote_enabled=?, sub_id=?, expiry_time=?, status=?, updated_at=? WHERE id=?",
+                    (remote_quota_gb, used, int(enabled), sub_id, expiry, status, now_iso(), row["id"]),
+                )
           '''
           if old_sync in source:
               source = source.replace(old_sync, new_sync, 1)
