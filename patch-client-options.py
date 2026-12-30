@@ -77,6 +77,19 @@ backend = rep(backend,
 ''', "remote inbound membership")
 
 backend = rep(backend,
+'''            # Our panel creates each managed client on one inbound. Summing
+            # counters also handles clients later attached to multiple inbounds.
+            entry["traffic"]["up"] += int(stat.get("up") or 0)
+            entry["traffic"]["down"] += int(stat.get("down") or 0)
+''',
+'''            # Multi-inbound clients share one cumulative traffic record.
+            # The same counters may appear on each attached inbound; use max
+            # to avoid counting the shared traffic multiple times.
+            entry["traffic"]["up"] = max(entry["traffic"]["up"], int(stat.get("up") or 0))
+            entry["traffic"]["down"] = max(entry["traffic"]["down"], int(stat.get("down") or 0))
+''', "shared multi-inbound traffic aggregation")
+
+backend = rep(backend,
 '''                if remote_quota_gb != int(row["quota_gb"]):
                     _sync_logger.info(
                         "Synchronized remote quota for %s: %s GB -> %s GB",
