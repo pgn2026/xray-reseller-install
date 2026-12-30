@@ -371,6 +371,7 @@ PY_QUOTA_SYNC
 
 patch_client_creation_options() {
   local patcher="$TMP_DIR/patch-client-options.py"
+  local frontend_path="$PACKAGE_DIR/payload/xray-reseller/frontend/app.js"
   curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
     "$BASE/patch-client-options.py" -o "$patcher"
   python3 "$patcher" "$PACKAGE_DIR" || fail "Could not apply the client creation options patch."
