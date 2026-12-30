@@ -54,11 +54,16 @@ jobs:
           new_sync = '''                status = "expired" if expiry and expiry <= int(datetime.now(timezone.utc).timestamp() * 1000) else "active"
 
                 # X-UI/Senayi reports totalGB in bytes. Mirror a positive
-                # remote cap into the reseller database.
+                # remote cap into the reseller database so edits made in the
+                # main panel are reflected in reseller quota and allocation.
                 remote_total_bytes = int(item.get("totalGB") or 0)
                 if remote_total_bytes > 0:
                     remote_quota_gb = (remote_total_bytes + GB - 1) // GB
                 else:
+                    # In X-UI, totalGB=0 means unlimited. The reseller's
+                    # allocation model requires a finite reservation, so do
+                    # not silently convert an unlimited remote client to a
+                    # zero-cost client.
                     remote_quota_gb = int(row["quota_gb"])
 
                 if remote_quota_gb != int(row["quota_gb"]):
