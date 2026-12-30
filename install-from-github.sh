@@ -285,6 +285,89 @@ PY_MANIFEST
   bash -n "$PACKAGE_DIR/upgrade.sh" || fail "Upgrade script syntax validation failed."
 }
 
+
+patch_managed_client_quota_sync() {
+  local main_path="$PACKAGE_DIR/payload/xray-reseller/backend/main.py"
+  [[ -f "$main_path" ]] || fail "Reseller backend main.py was not found for the quota synchronization patch."
+
+  python3 - "$main_path" "$PACKAGE_DIR/SHA256SUMS.txt" "$PACKAGE_DIR" <<'PY_QUOTA_SYNC'
+from pathlib import Path
+import ast
+import hashlib
+import re
+import sys
+
+main_path = Path(sys.argv[1])
+manifest_path = Path(sys.argv[2])
+package_dir = Path(sys.argv[3])
+source = main_path.read_text(encoding="utf-8")
+
+old_sync = '''                status = "expired" if expiry and expiry <= int(datetime.now(timezone.utc).timestamp() * 1000) else "active"
+                con.execute(
+                    "UPDATE managed_clients SET used_bytes=?, remote_enabled=?, sub_id=?, expiry_time=?, status=?, updated_at=? WHERE id=?",
+                    (used, int(enabled), sub_id, expiry, status, now_iso(), row["id"]),
+                )
+'''
+new_sync = '''                status = "expired" if expiry and expiry <= int(datetime.now(timezone.utc).timestamp() * 1000) else "active"
+
+                # X-UI/Senayi reports totalGB in bytes. Mirror a positive
+                # remote cap into the reseller database so edits made in the
+                # main panel are reflected in reseller quota and allocation.
+                remote_total_bytes = int(item.get("totalGB") or 0)
+                if remote_total_bytes > 0:
+                    remote_quota_gb = (remote_total_bytes + GB - 1) // GB
+                else:
+                    # In X-UI, totalGB=0 means unlimited. The reseller's
+                    # allocation model requires a finite reservation, so do
+                    # not silently convert an unlimited remote client to a
+                    # zero-cost client.
+                    remote_quota_gb = int(row["quota_gb"])
+
+                if remote_quota_gb != int(row["quota_gb"]):
+                    _sync_logger.info(
+                        "Synchronized remote quota for %s: %s GB -> %s GB",
+                        row["email"], row["quota_gb"], remote_quota_gb
+                    )
+
+                con.execute(
+                    "UPDATE managed_clients SET quota_gb=?, used_bytes=?, remote_enabled=?, sub_id=?, expiry_time=?, status=?, updated_at=? WHERE id=?",
+                    (remote_quota_gb, used, int(enabled), sub_id, expiry, status, now_iso(), row["id"]),
+                )
+'''
+if old_sync in source:
+    source = source.replace(old_sync, new_sync, 1)
+elif new_sync in source:
+    pass
+else:
+    raise SystemExit("Expected managed-client synchronization block was not found; no backend changes were made.")
+
+old_usage = '(row["id"], row["reseller_id"], today, used, row["quota_gb"])'
+new_usage = '(row["id"], row["reseller_id"], today, used, remote_quota_gb)'
+if old_usage in source:
+    source = source.replace(old_usage, new_usage, 1)
+elif new_usage not in source:
+    raise SystemExit("Expected daily-usage quota tuple was not found; no backend changes were made.")
+
+ast.parse(source, filename=str(main_path))
+main_path.write_text(source, encoding="utf-8")
+
+manifest = manifest_path.read_text(encoding="utf-8")
+relative_name = "./" + main_path.relative_to(package_dir).as_posix()
+digest = hashlib.sha256(main_path.read_bytes()).hexdigest()
+pattern = rf"^[0-9a-f]{{64}}  {re.escape(relative_name)}$"
+manifest, count = re.subn(pattern, f"{digest}  {relative_name}", manifest, flags=re.MULTILINE)
+if count != 1:
+    raise SystemExit(f"Expected exactly one checksum entry for {relative_name}, found {count}.")
+manifest_path.write_text(manifest, encoding="utf-8")
+PY_QUOTA_SYNC
+
+  (
+    cd "$PACKAGE_DIR"
+    sha256sum --check SHA256SUMS.txt || fail "Package integrity verification failed after quota synchronization patch."
+  )
+  printf 'Main-panel totalGB synchronization patch applied and package integrity re-verified.\n'
+}
+
 patch_installed_nginx_csp() {
   [[ -f "$NGINX_SITE" ]] || {
     printf '\nNo reseller Nginx site was found; no Nginx font policy needed.\n'
@@ -481,6 +564,7 @@ case "$ACTION" in
   install)
     download_and_verify_package
     patch_vazirmatn_csp
+    patch_managed_client_quota_sync
     make_install_prompts_english
     patch_standalone_certbot
     printf '\nVerified package SHA256:\n'
@@ -494,6 +578,7 @@ case "$ACTION" in
     [[ -d "$APP_DIR" && -f "$DATA_DIR/xray_reseller.db" ]] || fail "No existing Xray Reseller installation was found. Choose Install for a fresh installation."
     download_and_verify_package
     patch_vazirmatn_csp
+    patch_managed_client_quota_sync
     [[ -f "$PACKAGE_DIR/upgrade.sh" ]] || fail "upgrade.sh not found inside the package."
     printf '\nVerified package SHA256:\n'
     sha256sum "$TMP_DIR/$BASE_ZIP_NAME"
