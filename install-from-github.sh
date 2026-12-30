@@ -25,7 +25,7 @@ NGINX_ACME_SITE="/etc/nginx/sites-available/xray-reseller-acme.conf"
 NGINX_LIMITS="/etc/nginx/conf.d/xray-reseller-rate-limit.conf"
 BASE_ZIP_NAME="xray-reseller-ubuntu-v1.2.2-central-broker.zip"
 BASE="https://raw.githubusercontent.com/${OWNER}/${REPO}/${REF}"
-PATCH_CLIENT_OPTIONS_REF="b1b6b47f37fd2fcfc57a42db73654b5fd9202d01"
+PATCH_CLIENT_OPTIONS_REF="1eebbcc961c6ffcce9b515fcdfc341b560760146"
 TMP_DIR=""
 
 cleanup() {
