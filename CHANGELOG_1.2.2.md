@@ -26,3 +26,13 @@
 - The synchronized quota is used for reseller allocation calculations and the daily usage snapshot.
 - Remote `totalGB=0` (unlimited) retains the existing finite local quota reservation; it is not converted into a zero-cost reseller allocation.
 - The GitHub bootstrap installer applies this verified patch during both install and update.
+
+## Post-release fix — client creation options
+
+- Added multi-Inbound selection for one managed client identity.
+- Added Duration (days), including no-expiry when set to zero.
+- Added Start After First Use using the negative `expiryTime` duration convention used by X-UI/Senayi.
+- Added Flow options `xtls-rprx-vision` and `xtls-rprx-vision-udp443`, restricted to VLESS-only Inbound selections.
+- Added local persistence and periodic reconciliation for a client's Inbound membership and Flow.
+- Updated delayed-start status/display handling so a negative `expiryTime` is not shown as expired.
+- The GitHub bootstrap installer applies the changes during both install and update, while preserving the existing reseller database.
