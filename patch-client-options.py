@@ -593,6 +593,499 @@ async function removeSelectedClients(){
 )
 
 
+# Secure SQLite backup and restore, restricted to the global administrator.
+backend = rep(
+    backend,
+'''@app.middleware("http")
+async def disable_api_response_cache(request: Request, call_next):
+    return await call_next(request)
+''',
+'''_database_restore_active = False
+_database_api_active_requests = 0
+_database_api_condition = asyncio.Condition()
+_database_restore_lock = asyncio.Lock()
+
+
+@app.middleware("http")
+async def disable_api_response_cache(request: Request, call_next):
+    global _database_api_active_requests
+    if not request.url.path.startswith("/api/") or request.url.path == "/api/admin/database/restore":
+        return await call_next(request)
+    async with _database_api_condition:
+        if _database_restore_active:
+            return Response(
+                content=json.dumps({"detail": "بازیابی دیتابیس در حال انجام است؛ چند لحظه بعد دوباره تلاش کنید."}),
+                status_code=503,
+                media_type="application/json",
+                headers={"Retry-After": "3", "Cache-Control": "no-store"},
+            )
+        _database_api_active_requests += 1
+    try:
+        return await call_next(request)
+    finally:
+        async with _database_api_condition:
+            _database_api_active_requests = max(0, _database_api_active_requests - 1)
+            _database_api_condition.notify_all()
+''', "database restore request gate")
+
+database_backend = r"""
+_DATABASE_BACKUP_DIR = DATA_DIR / "backups"
+_DATABASE_BACKUP_RETENTION = 20
+_DATABASE_RESTORE_MAX_BYTES = 64 * 1024 * 1024
+_DATABASE_BACKUP_NAME_RE = re.compile(
+    r"^xray_reseller_(?:manual|before_restore)_\d{8}_\d{6}_[0-9a-f]{8}\.db$"
+)
+
+
+def _prune_database_backups() -> None:
+    try:
+        files = sorted(
+            _DATABASE_BACKUP_DIR.glob("xray_reseller_*.db"),
+            key=lambda item: item.stat().st_mtime,
+            reverse=True,
+        )
+        for old_file in files[_DATABASE_BACKUP_RETENTION:]:
+            try:
+                old_file.unlink()
+            except OSError:
+                logging.getLogger("xray-reseller.database").warning(
+                    "Could not remove expired database backup %s", old_file.name
+                )
+    except OSError:
+        logging.getLogger("xray-reseller.database").warning("Could not prune database backups")
+
+
+def _create_database_backup(kind: str) -> Path:
+    if kind not in {"manual", "before_restore"}:
+        raise ValueError("Invalid database backup type.")
+    if not DB_PATH.is_file():
+        raise FileNotFoundError("Reseller database file was not found.")
+    _DATABASE_BACKUP_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(_DATABASE_BACKUP_DIR, 0o700)
+    except OSError:
+        pass
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    filename = f"xray_reseller_{kind}_{stamp}_{uuid.uuid4().hex[:8]}.db"
+    backup_path = _DATABASE_BACKUP_DIR / filename
+    source = sqlite3.connect(str(DB_PATH), timeout=30, check_same_thread=False)
+    destination = sqlite3.connect(str(backup_path), timeout=30, check_same_thread=False)
+    try:
+        source.execute("PRAGMA busy_timeout=30000")
+        source.backup(destination, pages=256, sleep=0.05)
+        integrity = destination.execute("PRAGMA integrity_check").fetchone()
+        if not integrity or integrity[0] != "ok":
+            raise RuntimeError("The generated database backup did not pass SQLite integrity_check.")
+        destination.commit()
+    except Exception:
+        try:
+            backup_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    finally:
+        destination.close()
+        source.close()
+
+    os.chmod(backup_path, 0o600)
+    _prune_database_backups()
+    return backup_path
+
+
+def _validate_database_backup(path: Path) -> None:
+    if not path.is_file() or path.stat().st_size < 100:
+        raise ValueError("فایل انتخاب‌شده خالی یا ناقص است.")
+    with path.open("rb") as handle:
+        if handle.read(16) != b"SQLite format 3\\x00":
+            raise ValueError("فایل انتخاب‌شده یک دیتابیس SQLite معتبر نیست.")
+
+    connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=15)
+    try:
+        integrity = connection.execute("PRAGMA integrity_check").fetchone()
+        if not integrity or integrity[0] != "ok":
+            raise ValueError("بررسی سلامت دیتابیس ناموفق بود؛ فایل قابل بازیابی نیست.")
+
+        tables = {
+            row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        required_columns = {
+            "users": {
+                "id", "username", "display_name", "password_hash",
+                "role", "active", "created_at",
+            },
+            "sessions": {"token_hash", "user_id", "expires_at"},
+            "settings": {"key", "value"},
+            "managed_clients": {
+                "id", "reseller_id", "email", "client_label", "inbound_id",
+                "inbound_remark", "quota_gb", "used_bytes", "remote_enabled",
+                "status", "created_at", "updated_at",
+            },
+        }
+        for table, expected in required_columns.items():
+            if table not in tables:
+                raise ValueError(f"جدول اصلی {table} در فایل پشتیبان وجود ندارد.")
+            actual = {
+                row[1] for row in connection.execute(f"PRAGMA table_info({table})").fetchall()
+            }
+            missing = expected - actual
+            if missing:
+                raise ValueError(f"ساختار جدول {table} ناقص است: {', '.join(sorted(missing))}")
+
+        admin = connection.execute(
+            "SELECT id FROM users WHERE role='admin' AND active=1 LIMIT 1"
+        ).fetchone()
+        if not admin:
+            raise ValueError("فایل پشتیبان حساب مدیر کل فعال ندارد و برای بازیابی امن پذیرفته نمی‌شود.")
+    finally:
+        connection.close()
+
+
+def _restore_database_file(source_path: Path) -> None:
+    source = sqlite3.connect(str(source_path), timeout=30, check_same_thread=False)
+    destination = sqlite3.connect(str(DB_PATH), timeout=30, check_same_thread=False)
+    try:
+        destination.execute("PRAGMA busy_timeout=30000")
+        source.backup(destination, pages=256, sleep=0.05)
+        destination.commit()
+        integrity = destination.execute("PRAGMA integrity_check").fetchone()
+        if not integrity or integrity[0] != "ok":
+            raise RuntimeError("Restored database failed SQLite integrity_check.")
+    finally:
+        destination.close()
+        source.close()
+
+
+@app.get("/api/admin/database/backups")
+def list_database_backups(user: dict[str, Any] = Depends(admin_user)):
+    items = []
+    if _DATABASE_BACKUP_DIR.is_dir():
+        for path in sorted(
+            _DATABASE_BACKUP_DIR.glob("xray_reseller_*.db"),
+            key=lambda item: item.stat().st_mtime,
+            reverse=True,
+        )[:_DATABASE_BACKUP_RETENTION]:
+            if not _DATABASE_BACKUP_NAME_RE.fullmatch(path.name):
+                continue
+            stat = path.stat()
+            items.append({
+                "filename": path.name,
+                "size_bytes": stat.st_size,
+                "created_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
+                "kind": "before_restore" if "_before_restore_" in path.name else "manual",
+            })
+    return {"backups": items, "retention": _DATABASE_BACKUP_RETENTION}
+
+
+@app.get("/api/admin/database/backup")
+def download_database_backup(user: dict[str, Any] = Depends(admin_user)):
+    try:
+        path = _create_database_backup("manual")
+    except Exception as exc:
+        logging.getLogger("xray-reseller.database").exception("Database backup failed")
+        raise HTTPException(500, f"ساخت نسخه پشتیبان ناموفق بود: {exc}")
+    return FileResponse(
+        str(path),
+        media_type="application/vnd.sqlite3",
+        filename=path.name,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/admin/database/backups/{filename}")
+def download_saved_database_backup(filename: str, user: dict[str, Any] = Depends(admin_user)):
+    if not _DATABASE_BACKUP_NAME_RE.fullmatch(filename):
+        raise HTTPException(404, "نسخه پشتیبان موردنظر پیدا نشد.")
+    path = (_DATABASE_BACKUP_DIR / filename).resolve()
+    if path.parent != _DATABASE_BACKUP_DIR.resolve() or not path.is_file():
+        raise HTTPException(404, "نسخه پشتیبان موردنظر پیدا نشد.")
+    return FileResponse(
+        str(path),
+        media_type="application/vnd.sqlite3",
+        filename=path.name,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/api/admin/database/restore")
+async def restore_database(
+    request: Request,
+    response: Response,
+    user: dict[str, Any] = Depends(admin_user),
+):
+    global _database_restore_active, _managed_clients_sync_task
+
+    async with _database_restore_lock:
+        # Re-check the administrator after waiting for another restore operation.
+        with db() as con:
+            still_admin = con.execute(
+                "SELECT id FROM users WHERE id=? AND role='admin' AND active=1",
+                (user["id"],),
+            ).fetchone()
+        if not still_admin:
+            raise HTTPException(401, "حساب مدیر کل دیگر معتبر نیست؛ دوباره وارد شوید.")
+
+        async with _database_api_condition:
+            _database_restore_active = True
+            while _database_api_active_requests:
+                await _database_api_condition.wait()
+
+        upload_path: Path | None = None
+        emergency_backup: Path | None = None
+        was_sync_running = False
+        try:
+            sync_task = _managed_clients_sync_task
+            was_sync_running = sync_task is not None and not sync_task.done()
+            if was_sync_running:
+                sync_task.cancel()
+                try:
+                    await sync_task
+                except asyncio.CancelledError:
+                    pass
+                _managed_clients_sync_task = None
+
+            content_length = request.headers.get("content-length")
+            if content_length:
+                try:
+                    if int(content_length) > _DATABASE_RESTORE_MAX_BYTES:
+                        raise HTTPException(413, "حداکثر حجم فایل پشتیبان ۶۴ مگابایت است.")
+                except ValueError:
+                    raise HTTPException(400, "اندازه فایل ارسالی معتبر نیست.")
+
+            _DATABASE_BACKUP_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+            upload_path = _DATABASE_BACKUP_DIR / f".restore_{uuid.uuid4().hex}.upload"
+            total_bytes = 0
+            with upload_path.open("wb") as handle:
+                os.chmod(upload_path, 0o600)
+                async for chunk in request.stream():
+                    if not chunk:
+                        continue
+                    total_bytes += len(chunk)
+                    if total_bytes > _DATABASE_RESTORE_MAX_BYTES:
+                        raise HTTPException(413, "حداکثر حجم فایل پشتیبان ۶۴ مگابایت است.")
+                    handle.write(chunk)
+
+            if total_bytes == 0:
+                raise HTTPException(400, "فایل پشتیبان ارسال نشده است.")
+            try:
+                _validate_database_backup(upload_path)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+
+            # Keep a complete server-side snapshot before replacing any live data.
+            emergency_backup = _create_database_backup("before_restore")
+            try:
+                _restore_database_file(upload_path)
+                init_db()
+                with db() as con:
+                    # Restored sessions may belong to old browsers or revoked users.
+                    # Force every account to authenticate again after a restore.
+                    con.execute("DELETE FROM sessions")
+                    actor = con.execute(
+                        "SELECT id FROM users WHERE id=? AND role='admin' AND active=1",
+                        (user["id"],),
+                    ).fetchone()
+                    actor_id = int(actor["id"]) if actor else None
+                    con.execute(
+                        "INSERT INTO audit_log(actor_id,action,target,details,created_at) VALUES(?,?,?,?,?)",
+                        (
+                            actor_id, "database_restored", "reseller_database",
+                            f"Automatic pre-restore backup: {emergency_backup.name}",
+                            now_iso(),
+                        ),
+                    )
+                    con.commit()
+            except Exception as exc:
+                try:
+                    _restore_database_file(emergency_backup)
+                    init_db()
+                except Exception as recovery_error:
+                    logging.getLogger("xray-reseller.database").exception(
+                        "Emergency database recovery failed"
+                    )
+                    raise HTTPException(
+                        500,
+                        "بازیابی ناموفق بود و بازگردانی خودکار نیز خطا داد. نسخه اضطراری روی سرور محفوظ است: "
+                        + emergency_backup.name,
+                    ) from recovery_error
+                raise HTTPException(
+                    500,
+                    "بازیابی انجام نشد؛ دیتابیس قبلی از نسخه اضطراری بازیابی شد: "
+                    + emergency_backup.name,
+                ) from exc
+
+            response.delete_cookie(SESSION_COOKIE, path="/")
+            _prune_database_backups()
+            return {
+                "success": True,
+                "message": "دیتابیس با موفقیت بازیابی شد. برای ادامه، با اطلاعات حساب موجود در فایل پشتیبان دوباره وارد شوید.",
+                "automatic_backup": emergency_backup.name,
+            }
+        finally:
+            if upload_path is not None:
+                try:
+                    upload_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            if was_sync_running and (
+                _managed_clients_sync_task is None or _managed_clients_sync_task.done()
+            ):
+                _managed_clients_sync_task = asyncio.create_task(
+                    _managed_clients_sync_loop(),
+                    name="managed-client-periodic-sync",
+                )
+            async with _database_api_condition:
+                _database_restore_active = False
+                _database_api_condition.notify_all()
+
+
+"""
+health_anchor = '@app.get("/api/health")'
+if health_anchor not in backend:
+    if "def _create_database_backup(kind: str)" not in backend:
+        raise SystemExit("Could not locate the backend health route for database backup insertion.")
+else:
+    if "def _create_database_backup(kind: str)" not in backend:
+        backend = backend.replace(health_anchor, database_backend + "\n\n" + health_anchor, 1)
+
+# Add a dedicated, administrator-only navigation entry.
+frontend = rep(
+    frontend,
+    "['qos','محدودیت سرعت','⇅'],['settings','تنظیمات','⚙'],['audit','گزارش فعالیت','≡']",
+    "['qos','محدودیت سرعت','⇅'],['settings','تنظیمات','⚙'],['database','پشتیبان و بازیابی','▣'],['audit','گزارش فعالیت','≡']",
+    "database backup navigation item",
+)
+frontend = rep(
+    frontend,
+    "!['resellers','inbound-policy','server','qos','audit'].includes(key)",
+    "!['resellers','inbound-policy','server','qos','database','audit'].includes(key)",
+    "administrator-only database navigation",
+)
+frontend = rep(
+    frontend,
+    "if(page==='settings') return await settingsPage();",
+    "if(page==='settings') return await settingsPage();\n    if(page==='database') return await databasePage();",
+    "database page route",
+)
+
+old_db_card = '''    <section class="panel danger-zone" style="margin-top:16px"><div class="section-head"><h2>دیتابیس محلی</h2><span class="status">SQLite</span></div><p class="muted">اطلاعات حساب‌ها، سهمیه‌ها و نگاشت کاربران در فایل data/xray_reseller.db داخل پوشه پروژه نگهداری می‌شود. برای پشتیبان‌گیری، برنامه را ببند و از این فایل یک کپی تهیه کن.</p></section>
+'''
+frontend = rep(frontend, old_db_card, "", "remove outdated manual database copy instructions")
+
+database_page_js = r"""
+async function databasePage(){
+  const data=await api('/api/admin/database/backups');
+  const backups=data.backups||[];
+  const rows=backups.length?backups.map(item=>{
+    const created=new Date(item.created_at).toLocaleString('fa-IR');
+    const size=item.size_bytes<1024*1024
+      ?(item.size_bytes/1024).toFixed(1)+' KB'
+      :(item.size_bytes/(1024*1024)).toFixed(2)+' MB';
+    const kind=item.kind==='before_restore'?'خودکار قبل از بازیابی':'دستی';
+    return '<tr><td><b>'+esc(kind)+'</b></td><td>'+esc(created)+'</td><td>'+esc(size)+'</td><td><button class="btn btn-ghost small-btn" data-db-backup-download="'+esc(item.filename)+'">دانلود</button></td></tr>';
+  }).join(''):'<tr><td colspan="4" class="empty">هنوز نسخه پشتیبانی ساخته نشده است.</td></tr>';
+
+  setPage('پشتیبان‌گیری و بازیابی دیتابیس',
+    '<section class="panel">'+
+      '<div class="section-head"><h2>ساخت نسخه پشتیبان</h2><span class="status">SQLite</span></div>'+
+      '<p class="muted">از دیتابیس زنده پنل یک Snapshot سازگار گرفته و فایل آن برای دانلود آماده می‌شود. یک نسخه امن نیز روی سرور نگهداری می‌شود.</p>'+
+      '<div class="actions"><button class="btn btn-primary" id="create-db-backup">ایجاد و دانلود نسخه پشتیبان</button><button class="btn btn-ghost" id="refresh-db-backups">به‌روزرسانی فهرست</button></div>'+
+      '<p class="hint">۲۰ نسخه آخر روی سرور نگهداری می‌شوند. نسخه‌های قدیمی‌تر به‌صورت خودکار پاک خواهند شد.</p>'+
+    '</section>'+
+    '<section class="panel" style="margin-top:16px">'+
+      '<div class="section-head"><h2>بازیابی از فایل پشتیبان</h2></div>'+
+      '<div class="notice error">هشدار: بازیابی، اطلاعات فعلی حساب‌ها، نمایندگان، سهمیه‌ها، کاربران و گزارش‌ها را با اطلاعات داخل فایل جایگزین می‌کند. پیش از بازیابی، سرور به‌طور خودکار از دیتابیس فعلی نسخه اضطراری می‌سازد. پس از بازیابی همه نشست‌ها باطل می‌شوند و باید دوباره وارد شوید.</div>'+
+      '<form id="restore-db-form" style="margin-top:14px">'+
+        '<div class="field"><label>فایل پشتیبان دیتابیس (.db)</label><input name="backup_file" type="file" accept=".db,.sqlite,.sqlite3,application/octet-stream" required /></div>'+
+        '<div class="actions"><button class="btn btn-danger" type="submit">بازیابی دیتابیس</button></div>'+
+        '<div id="restore-db-message"></div>'+
+      '</form>'+
+    '</section>'+
+    '<section class="panel" style="margin-top:16px">'+
+      '<div class="section-head"><h2>نسخه‌های پشتیبان ذخیره‌شده روی سرور</h2><span class="muted">'+fmt(backups.length)+' نسخه</span></div>'+
+      '<div class="table-wrap"><table><thead><tr><th>نوع</th><th>زمان ساخت</th><th>حجم</th><th>عملیات</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+    '</section>'
+  );
+
+  async function downloadFile(url,fallbackName){
+    const response=await fetch(url,{credentials:'same-origin',cache:'no-store'});
+    if(!response.ok){
+      let payload={};
+      try{payload=await response.json();}catch{}
+      throw new Error(payload.detail||('خطای HTTP '+response.status));
+    }
+    const blob=await response.blob();
+    const objectUrl=URL.createObjectURL(blob);
+    const link=document.createElement('a');
+    link.href=objectUrl;link.download=fallbackName||'xray_reseller_backup.db';
+    document.body.appendChild(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);
+  }
+
+  document.getElementById('create-db-backup').addEventListener('click',async e=>{
+    const button=e.currentTarget;
+    button.disabled=true;button.textContent='در حال ساخت نسخه پشتیبان...';
+    try{
+      await downloadFile('/api/admin/database/backup','xray_reseller_backup.db');
+      toast('نسخه پشتیبان ساخته و دانلود شد.');
+      await databasePage();
+    }catch(err){
+      toast(err.message,'error');button.disabled=false;button.textContent='ایجاد و دانلود نسخه پشتیبان';
+    }
+  });
+  document.getElementById('refresh-db-backups').addEventListener('click',databasePage);
+  document.querySelectorAll('[data-db-backup-download]').forEach(button=>{
+    button.addEventListener('click',async()=>{
+      button.disabled=true;
+      try{
+        const filename=button.dataset.dbBackupDownload;
+        await downloadFile('/api/admin/database/backups/'+encodeURIComponent(filename),filename);
+      }catch(err){toast(err.message,'error');}
+      finally{button.disabled=false;}
+    });
+  });
+  document.getElementById('restore-db-form').addEventListener('submit',async e=>{
+    e.preventDefault();
+    const form=e.currentTarget;
+    const file=form.elements.backup_file.files[0];
+    const message=document.getElementById('restore-db-message');
+    if(!file){message.innerHTML='<div class="notice error">ابتدا فایل پشتیبان را انتخاب کنید.</div>';return;}
+    if(file.size>64*1024*1024){message.innerHTML='<div class="notice error">حداکثر حجم فایل پشتیبان ۶۴ مگابایت است.</div>';return;}
+    if(!confirm('تمام اطلاعات فعلی پنل با اطلاعات فایل پشتیبان جایگزین می‌شود. قبل از آن یک نسخه اضطراری ساخته خواهد شد. آیا ادامه می‌دهید؟'))return;
+    if(prompt('برای تأیید نهایی، عبارت RESTORE را وارد کنید:')!=='RESTORE'){
+      toast('بازیابی لغو شد.');return;
+    }
+    const button=form.querySelector('[type=submit]');
+    button.disabled=true;button.textContent='در حال اعتبارسنجی و بازیابی...';
+    message.innerHTML='<div class="notice">در حال بررسی فایل؛ در این مدت درخواست‌های پنل موقتاً متوقف می‌شوند.</div>';
+    try{
+      const response=await fetch('/api/admin/database/restore',{
+        method:'POST',credentials:'same-origin',cache:'no-store',
+        headers:{'Content-Type':'application/octet-stream'},body:file
+      });
+      let result={};
+      try{result=await response.json();}catch{}
+      if(!response.ok)throw new Error(result.detail||('خطای HTTP '+response.status));
+      toast('دیتابیس بازیابی شد. اکنون با حساب داخل فایل پشتیبان دوباره وارد شوید.');
+      currentUser=null;
+      showLogin();
+    }catch(err){
+      message.innerHTML='<div class="notice error">'+esc(err.message)+'</div>';
+      button.disabled=false;button.textContent='بازیابی دیتابیس';
+    }
+  });
+}
+"""
+frontend = rep(
+    frontend,
+    "async function auditPage()",
+    database_page_js + "\nasync function auditPage()",
+    "database backup and restore page",
+)
+
+
 ast.parse(backend, filename=str(backend_path))
 backend_path.write_text(backend, encoding="utf-8")
 frontend_path.write_text(frontend, encoding="utf-8")
@@ -614,4 +1107,4 @@ subprocess.run(
 node = shutil.which("node")
 if node:
     subprocess.run([node, "--check", str(frontend_path)], check=True)
-print("Bulk user creation, multi-inbound, duration, first-use and Flow options patched; package checksums re-verified.")
+print("Bulk user creation, multi-inbound, duration, Flow, bulk deletion, and database backup/restore patched; package checksums re-verified.")
