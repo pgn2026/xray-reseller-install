@@ -476,4 +476,4 @@ subprocess.run(
 node = shutil.which("node")
 if node:
     subprocess.run([node, "--check", str(frontend_path)], check=True)
-print("Multi-inbound, duration, first-use and Flow options patched; package checksums re-verified.")
+print("Bulk user creation, multi-inbound, duration, first-use and Flow options patched; package checksums re-verified.")
