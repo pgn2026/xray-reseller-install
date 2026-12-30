@@ -42,3 +42,10 @@
 - Reuses the validated single-client creation path for each user, preserving the existing quota, license, inbound, duration, first-use and Flow checks.
 - Stops on the first failure and reports partial completion without deleting users that were already created.
 - Applied by the GitHub management installer during both install and update; no database schema change is required.
+## Post-release fix — multi-select and bulk delete
+
+- Added per-row user checkboxes and a select-all checkbox to the managed-client table.
+- Added bulk deletion for up to 50 selected users with a confirmation prompt.
+- Reuses the existing single-client deletion path for each selected user, preserving remote confirmation, audit records, ownership checks, and safe quota/license-capacity release.
+- Failed remote deletions retain their local records and reservations; other selected users continue to be processed and partial results are returned.
+- Applied by the GitHub management installer during both install and update; no database schema change is required.
