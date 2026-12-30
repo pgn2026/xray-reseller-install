@@ -55,7 +55,7 @@ The reseller stores the selected Inbound IDs and Flow, and its sync job refreshe
 The create-client form supports single-user creation and bulk creation. Quantity `1` keeps the standard single-user behavior; quantities from 2 to 50 create a numbered batch.
 
 - Enter an English prefix. Labels are generated automatically, for example `customer01`, `customer02`, and so on.
-- All users in a batch share the selected Inbounds, quota, duration, Start After First Use setting, and Flow.
+- All users in a batch share the selected Inbounds, quota, duration, Start After First Use setting, and Flow. The configured quota is reserved per user (user count × per-user quota).
 - Each user is created through the normal server-side client-creation flow, so reseller quota and license capacity checks still apply to every user.
 - If quota or license capacity runs out during a batch, creation stops. Previously created users are kept, and the result reports the number created and the reason for stopping.
 
