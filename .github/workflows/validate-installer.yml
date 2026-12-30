@@ -32,6 +32,30 @@ jobs:
         run: |
           bash -n install-from-github.sh
           bash -n manage.sh
+      - name: Test fixed License API installer default
+        run: |
+          set -Eeuo pipefail
+          TEST_DIR="$(mktemp -d)"
+          mkdir -p "$TEST_DIR/package"
+          cat > "$TEST_DIR/package/install.sh" <<'EOF'
+          API="https://old.example.invalid"
+          read -r -p "License API base URL [${API}]: " API_INPUT
+          printf '%s\n' "$API_INPUT"
+          EOF
+          (cd "$TEST_DIR/package" && sha256sum install.sh > SHA256SUMS.txt)
+          INSTALL_SCRIPT="$TEST_DIR/package/install.sh"
+          PACKAGE_DIR="$TEST_DIR/package"
+          fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+          source <(sed -n '/^patch_license_api_default()/,/^patch_standalone_certbot()/p' install-from-github.sh | sed '$d')
+          patch_license_api_default
+          grep -Fqx 'API="https://license-api.jetgaam.ir:9443"' "$INSTALL_SCRIPT"
+          grep -Fqx 'API_INPUT="https://license-api.jetgaam.ir:9443"' "$INSTALL_SCRIPT"
+          if grep -Fq 'License API base URL' "$INSTALL_SCRIPT"; then
+            echo "License API prompt was not removed."
+            exit 1
+          fi
+          bash -n "$INSTALL_SCRIPT"
+          (cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS.txt)
       - name: Apply patcher and validate the final package
         run: |
           sha256sum --check SHA256SUMS-v1.2.2.txt
