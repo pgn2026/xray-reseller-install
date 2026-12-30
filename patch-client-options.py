@@ -100,7 +100,7 @@ backend = rep(backend,
                     remote_ids = [int(row["inbound_id"])]
                 remote_remarks = item.get("inbound_remarks") or []
                 inbound_remark = " / ".join(str(value) for value in remote_remarks if value) or row["inbound_remark"]
-                remote_flow = str(item.get("flow") or row["flow"] or "")
+                remote_flow = str(item.get("flow") or "")
 
                 con.execute(
                     "UPDATE managed_clients SET quota_gb=?, used_bytes=?, remote_enabled=?, sub_id=?, expiry_time=?, status=?, inbound_ids_json=?, inbound_remark=?, flow=?, updated_at=? WHERE id=?",
@@ -123,7 +123,7 @@ backend = rep(backend,
 ''',
 '''class ClientCreate(BaseModel):
     label: str = Field(min_length=2, max_length=48, pattern=r"^[A-Za-z0-9_.-]+$")
-    inbound_ids: list[int] = Field(default_factory=list, min_length=1, max_length=32)
+    inbound_ids: list[int] = Field(default_factory=list, max_length=32)
     inbound_id: int | None = Field(default=None, gt=0)  # legacy single-inbound clients
     quota_gb: int = Field(ge=1, le=100000)
     duration_days: int = Field(default=0, ge=0, le=36500)
