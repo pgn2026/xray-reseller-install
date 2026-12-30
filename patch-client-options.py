@@ -146,7 +146,7 @@ backend = rep(backend,
 
 
 class ClientBulkCreate(BaseModel):
-    prefix: str = Field(min_length=2, max_length=46, pattern=r"^[A-Za-z0-9_.-]+$")
+    prefix: str = Field(min_length=2, max_length=47, pattern=r"^[A-Za-z0-9_.-]+$")
     quantity: int = Field(ge=2, le=50)
     inbound_ids: list[int] = Field(default_factory=list, max_length=32)
     quota_gb: int = Field(ge=1, le=100000)
@@ -380,7 +380,7 @@ new_form = r'''function openCreateClient(inbounds){
   const back=document.createElement('div');back.className='modal-back';
   back.innerHTML='<form class="modal" id="create-client-form">'+
     '<h3>ساخت تکی یا بالک کاربران Xray</h3>'+
-    '<div class="notice">برای ساخت یک کاربر تعداد را ۱ بگذارید. برای بالک، پیشوند و تعداد را وارد کنید؛ نام‌ها به‌صورت خودکار شماره‌گذاری می‌شوند. تنظیمات برای همه کاربران یکسان است.</div>'+
+    '<div class="notice">برای ساخت یک کاربر تعداد را ۱ بگذارید. برای بالک، پیشوند و تعداد را وارد کنید؛ نام‌ها به‌صورت خودکار شماره‌گذاری می‌شوند. تنظیمات برای همه کاربران یکسان است. حجم سهمیه برای هر کاربر جداگانه محاسبه می‌شود.</div>'+
     '<div class="form-grid" style="margin-top:12px">'+
     '<div class="field"><label>پیشوند شناسه کاربر</label><input name="label" required minlength="2" maxlength="48" pattern="[A-Za-z0-9_.-]+" placeholder="customer" /></div>'+
     '<div class="field"><label>تعداد کاربران</label><input name="quantity" type="number" min="1" max="50" step="1" value="1" required /><span class="mini">حداکثر ۵۰ کاربر در هر عملیات؛ نمونه: customer01، customer02</span></div></div>'+
