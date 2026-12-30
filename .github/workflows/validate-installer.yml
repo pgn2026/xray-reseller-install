@@ -1,0 +1,42 @@
+name: Validate installer scripts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "install-from-github.sh"
+      - "patch-client-options.py"
+      - "xray-reseller-ubuntu-v1.2.2-central-broker.zip"
+      - ".github/workflows/validate-installer.yml"
+  pull_request:
+    paths:
+      - "install-from-github.sh"
+      - "patch-client-options.py"
+      - "xray-reseller-ubuntu-v1.2.2-central-broker.zip"
+      - ".github/workflows/validate-installer.yml"
+
+jobs:
+  syntax-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate Python patcher syntax
+        run: python -m py_compile patch-client-options.py
+      - name: Validate Bash scripts
+        run: |
+          bash -n install-from-github.sh
+          bash -n manage.sh
+      - name: Verify release archive and check frontend syntax
+        run: |
+          sha256sum --check SHA256SUMS-v1.2.2.txt
+          mkdir -p /tmp/reseller-package
+          unzip -q xray-reseller-ubuntu-v1.2.2-central-broker.zip -d /tmp/reseller-package
+          FRONTEND="$(find /tmp/reseller-package -type f -path '*/payload/xray-reseller/frontend/app.js' -print -quit)"
+          test -n "$FRONTEND"
+          node --check "$FRONTEND"
