@@ -32,11 +32,16 @@ jobs:
         run: |
           bash -n install-from-github.sh
           bash -n manage.sh
-      - name: Verify release archive and check frontend syntax
+      - name: Apply patcher and validate the final package
         run: |
           sha256sum --check SHA256SUMS-v1.2.2.txt
           mkdir -p /tmp/reseller-package
           unzip -q xray-reseller-ubuntu-v1.2.2-central-broker.zip -d /tmp/reseller-package
-          FRONTEND="$(find /tmp/reseller-package -type f -path '*/payload/xray-reseller/frontend/app.js' -print -quit)"
-          test -n "$FRONTEND"
+          INSTALL_SCRIPT="$(find /tmp/reseller-package -type f -name install.sh -print -quit)"
+          test -n "$INSTALL_SCRIPT"
+          PACKAGE_DIR="$(dirname "$INSTALL_SCRIPT")"
+          python patch-client-options.py "$PACKAGE_DIR"
+          python -m py_compile "$PACKAGE_DIR/payload/xray-reseller/backend/main.py"
+          FRONTEND="$PACKAGE_DIR/payload/xray-reseller/frontend/app.js"
           node --check "$FRONTEND"
+          (cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS.txt)
