@@ -143,6 +143,16 @@ backend = rep(backend,
     start_after_first_use: bool = False
     flow: str = Field(default="", max_length=80)
     expiry_at: str | None = Field(default=None, max_length=40)  # legacy absolute expiry
+
+
+class ClientBulkCreate(BaseModel):
+    prefix: str = Field(min_length=2, max_length=46, pattern=r"^[A-Za-z0-9_.-]+$")
+    quantity: int = Field(ge=2, le=50)
+    inbound_ids: list[int] = Field(default_factory=list, max_length=32)
+    quota_gb: int = Field(ge=1, le=100000)
+    duration_days: int = Field(default=0, ge=0, le=36500)
+    start_after_first_use: bool = False
+    flow: str = Field(default="", max_length=80)
 ''', "ClientCreate model")
 
 backend = rep(backend,
