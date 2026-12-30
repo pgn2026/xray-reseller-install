@@ -530,8 +530,8 @@ frontend = rep(
     "client table empty-state colspan"
 )
 
-old_row_prefix = r'''  return `<tr><td><b>${esc(c.label)}</b><br/><span class="mini">${esc(c.email)}</span></td>${isAdmin?`<td>${esc(c.reseller_name||'')}</td>`:''}<td>${esc(c.inbound_remark)}<br/><span class="mini">ID ${fmt(c.inbound_id)}</span></td>'''
-new_row_prefix = r'''  return `<tr><td><input type="checkbox" data-client-select="${c.id}" aria-label="انتخاب ${esc(c.label)}" /></td><td><b>${esc(c.label)}</b><br/><span class="mini">${esc(c.email)}</span></td>${isAdmin?`<td>${esc(c.reseller_name||'')}</td>`:''}<td>${esc(c.inbound_remark)}<br/><span class="mini">ID ${fmt(c.inbound_id)}</span></td>'''
+old_row_prefix = r'''  return `<tr><td><b>${esc(c.label)}</b><br/><span class="mini">${esc(c.email)}</span></td>${isAdmin?`<td>${esc(c.reseller_name||'')}</td>`:''}<td>${esc(c.inbound_remark)}<br/><span class="mini">ID ${(c.inbound_ids||[c.inbound_id]).map(fmt).join(', ')}</span></td>'''
+new_row_prefix = r'''  return `<tr><td><input type="checkbox" data-client-select="${c.id}" aria-label="انتخاب ${esc(c.label)}" /></td><td><b>${esc(c.label)}</b><br/><span class="mini">${esc(c.email)}</span></td>${isAdmin?`<td>${esc(c.reseller_name||'')}</td>`:''}<td>${esc(c.inbound_remark)}<br/><span class="mini">ID ${(c.inbound_ids||[c.inbound_id]).map(fmt).join(', ')}</span></td>'''
 frontend = rep(frontend, old_row_prefix, new_row_prefix, "client row selection checkbox")
 
 frontend = rep(
