@@ -300,7 +300,7 @@ backend = backend[:start] + new_endpoint + backend[end:]
 
 expiry_old = "  const expiry=c.expiry_time?esc(new Date(c.expiry_time).toLocaleString('fa-IR')):'بدون انقضا';"
 expiry_new = "  const expiry=Number(c.expiry_time)<0?'شروع پس از اولین استفاده · '+Math.round(Math.abs(Number(c.expiry_time))/86400000)+' روز':c.expiry_time?esc(new Date(c.expiry_time).toLocaleString('fa-IR')):'بدون انقضا';"
-frontend = replace_once(frontend, expiry_old, expiry_new, "delayed-start expiry display")
+frontend = rep(frontend, expiry_old, expiry_new, "delayed-start expiry display")
 
 dollar = chr(36)
 inbound_id_old = dollar + "{fmt(c.inbound_id)}"
