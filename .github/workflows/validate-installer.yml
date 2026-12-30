@@ -37,20 +37,6 @@ jobs:
           sha256sum --check SHA256SUMS-v1.2.2.txt
           mkdir -p /tmp/reseller-package
           unzip -q xray-reseller-ubuntu-v1.2.2-central-broker.zip -d /tmp/reseller-package
-          BACKEND="$(find /tmp/reseller-package -type f -path '*/payload/xray-reseller/backend/main.py' -print -quit)"
-          APP_JS="$(find /tmp/reseller-package -type f -path '*/payload/xray-reseller/frontend/app.js' -print -quit)"
-          echo "===== CLIENTS PAGE RENDERER ====="
-          sed -n '175,215p' "$APP_JS"
-          echo "===== CLIENT TABLE RENDERER ====="
-          sed -n '285,315p' "$APP_JS"
-          echo "===== CLIENT DELETE ENDPOINT ====="
-          sed -n '1838,1866p' "$BACKEND"
-          echo "===== DELETE BUTTON HANDLER ====="
-          sed -n '350,363p' "$APP_JS"
-          echo "===== BACKEND DELETE ROUTES ====="
-          grep -n -A45 -B12 -E '@app\.(delete|post|patch).*clients|def .*delete.*client|clients/delete' "$BACKEND" || true
-          echo "===== FRONTEND CLIENT LIST/DELETE FUNCTIONS ====="
-          grep -n -A20 -B8 -E 'function .*Client|async function .*Client|deleteClient|/api/clients' "$APP_JS" | tail -n 260 || true
           INSTALL_SCRIPT="$(find /tmp/reseller-package -type f -name install.sh -print -quit)"
           test -n "$INSTALL_SCRIPT"
           PACKAGE_DIR="$(dirname "$INSTALL_SCRIPT")"
