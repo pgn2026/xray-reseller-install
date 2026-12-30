@@ -33,6 +33,12 @@ The installer downloads the complete v1.2.2 archive and verifies its SHA-256 che
 
 For domain-based fresh installations, the bootstrap installer configures Certbot HTTP-01 in standalone mode. It briefly stops Nginx to free TCP port 80, then starts Nginx again. The License Center and License API reverse-proxy endpoints may be briefly unavailable during certificate issuance; X-UI on TCP 443 is not affected. The certificate renewal configuration includes Nginx stop/start hooks. Ensure the domain resolves to this server and inbound TCP 80 is reachable from the public Internet.
 
+## Main-panel quota synchronization
+
+The current GitHub management installer applies a verified compatibility patch during both fresh installation and update. The reseller's periodic 30-second sync now reads positive `totalGB` values from the main Senayi panel and updates the local client quota and daily usage snapshot. This keeps reseller quota allocation and the displayed remaining volume consistent with edits made in the main panel.
+
+In X-UI/Senayi, `totalGB=0` means unlimited. The reseller currently uses finite quota reservations, so the synchronization patch retains the existing local reservation for a remote unlimited value rather than treating it as a zero-cost allocation.
+
 ## Upgrade safety
 
 The upgrade procedure preserves the existing reseller database and configuration and creates backups before updating application files.
