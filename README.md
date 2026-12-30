@@ -68,6 +68,19 @@ The managed-client table now has a checkbox on each row and a select-all checkbo
 - Each user is deleted through the existing single-user delete path. The local record is removed and reserved quota is released only after deletion from the main Senayi panel is confirmed.
 - If remote deletion is not confirmed for a user, its local record and license/quota reservation are preserved; the other selected users are still processed and the result reports successes and failures.
 
+## Database backup and restore
+
+A dedicated **Database Backup & Restore** page is available to the global administrator only. Reseller accounts cannot see the menu item or access its APIs.
+
+- Create a consistent SQLite snapshot while the panel is running and download it as a `.db` file.
+- Keep the latest 20 backups on the server under the panel data directory's `backups` folder, with restricted filesystem permissions.
+- View backup date, size and type, and download previously saved backups again.
+- Restore from a backup file up to 64 MiB. Before restore, the file is checked for the SQLite signature, database integrity, required core tables and an active global administrator account.
+- Immediately before replacement, the server creates an automatic emergency backup of the current database. If restore fails, it attempts to roll back from that emergency copy.
+- API requests and periodic synchronization are temporarily paused during restore. All sessions are invalidated after a successful restore; sign in again using credentials present in the restored backup.
+
+**Important:** Restore replaces all current reseller-panel database data with the contents of the selected backup, including the administrator account, resellers, quota allocations, client mappings, settings and audit records. Select the correct file before proceeding. This feature backs up the reseller SQLite database only; it does not include connection secrets, the License API, License Center, or the Senayi/X-UI database. Backups stored on the same VPS do not protect against total server loss, so keep a downloaded copy in a separate secure location.
+
 ## Upgrade safety
 
 The upgrade procedure preserves the existing reseller database and configuration and creates backups before updating application files.
