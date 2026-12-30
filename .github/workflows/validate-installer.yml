@@ -40,64 +40,9 @@ jobs:
           INSTALL_SCRIPT="$(find /tmp/reseller-package -type f -name install.sh -print -quit)"
           test -n "$INSTALL_SCRIPT"
           PACKAGE_DIR="$(dirname "$INSTALL_SCRIPT")"
-          python - "$PACKAGE_DIR/payload/xray-reseller/backend/main.py" "$PACKAGE_DIR/SHA256SUMS.txt" "$PACKAGE_DIR" <<'PY_QUOTA_SYNC'
-          from pathlib import Path
-          import ast, hashlib, re, sys
-          main_path, manifest_path, package_dir = map(Path, sys.argv[1:])
-          source = main_path.read_text(encoding="utf-8")
-          old_sync = '''                status = "expired" if expiry and expiry <= int(datetime.now(timezone.utc).timestamp() * 1000) else "active"
-                con.execute(
-                    "UPDATE managed_clients SET used_bytes=?, remote_enabled=?, sub_id=?, expiry_time=?, status=?, updated_at=? WHERE id=?",
-                    (used, int(enabled), sub_id, expiry, status, now_iso(), row["id"]),
-                )
-          '''
-          new_sync = '''                status = "expired" if expiry and expiry <= int(datetime.now(timezone.utc).timestamp() * 1000) else "active"
-
-                # X-UI/Senayi reports totalGB in bytes. Mirror a positive
-                # remote cap into the reseller database so edits made in the
-                # main panel are reflected in reseller quota and allocation.
-                remote_total_bytes = int(item.get("totalGB") or 0)
-                if remote_total_bytes > 0:
-                    remote_quota_gb = (remote_total_bytes + GB - 1) // GB
-                else:
-                    # In X-UI, totalGB=0 means unlimited. The reseller's
-                    # allocation model requires a finite reservation, so do
-                    # not silently convert an unlimited remote client to a
-                    # zero-cost client.
-                    remote_quota_gb = int(row["quota_gb"])
-
-                if remote_quota_gb != int(row["quota_gb"]):
-                    _sync_logger.info(
-                        "Synchronized remote quota for %s: %s GB -> %s GB",
-                        row["email"], row["quota_gb"], remote_quota_gb
-                    )
-
-                con.execute(
-                    "UPDATE managed_clients SET quota_gb=?, used_bytes=?, remote_enabled=?, sub_id=?, expiry_time=?, status=?, updated_at=? WHERE id=?",
-                    (remote_quota_gb, used, int(enabled), sub_id, expiry, status, now_iso(), row["id"]),
-                )
-          '''
-          if old_sync in source:
-              source = source.replace(old_sync, new_sync, 1)
-          elif new_sync not in source:
-              offset = source.find('status = "expired"')
-              raise SystemExit("Quota sync test prerequisite not found: " + repr(source[offset:offset+900]))
-          old_usage = '(row["id"], row["reseller_id"], today, used, row["quota_gb"])'
-          new_usage = '(row["id"], row["reseller_id"], today, used, remote_quota_gb)'
-          if old_usage in source:
-              source = source.replace(old_usage, new_usage, 1)
-          elif new_usage not in source:
-              raise SystemExit("Daily quota test prerequisite not found.")
-          ast.parse(source, filename=str(main_path))
-          main_path.write_text(source, encoding="utf-8")
-          manifest = manifest_path.read_text(encoding="utf-8")
-          rel = "./" + main_path.relative_to(package_dir).as_posix()
-          digest = hashlib.sha256(main_path.read_bytes()).hexdigest()
-          manifest, n = re.subn(rf"^[0-9a-f]{{64}}  {re.escape(rel)}$", f"{digest}  {rel}", manifest, flags=re.MULTILINE)
-          if n != 1: raise SystemExit("Backend manifest entry not unique.")
-          manifest_path.write_text(manifest, encoding="utf-8")
-          PY_QUOTA_SYNC
-          (cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS.txt)
+          fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+          source <(sed -n '/^patch_managed_client_quota_sync()/,/^patch_client_creation_options()/p' install-from-github.sh | sed '$d')
+          patch_managed_client_quota_sync
           python patch-client-options.py "$PACKAGE_DIR"
           python -m py_compile "$PACKAGE_DIR/payload/xray-reseller/backend/main.py"
           FRONTEND="$PACKAGE_DIR/payload/xray-reseller/frontend/app.js"
