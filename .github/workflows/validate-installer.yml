@@ -42,7 +42,7 @@ jobs:
           read -r -p "License API base URL [${API}]: " API_INPUT
           printf '%s\n' "$API_INPUT"
           EOF
-          (cd "$TEST_DIR/package" && sha256sum install.sh > SHA256SUMS.txt)
+          (cd "$TEST_DIR/package" && sha256sum ./install.sh > SHA256SUMS.txt)
           INSTALL_SCRIPT="$TEST_DIR/package/install.sh"
           PACKAGE_DIR="$TEST_DIR/package"
           fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
