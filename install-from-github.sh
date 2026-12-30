@@ -368,6 +368,14 @@ PY_QUOTA_SYNC
   printf 'Main-panel totalGB synchronization patch applied and package integrity re-verified.\n'
 }
 
+
+patch_client_creation_options() {
+  local patcher="$TMP_DIR/patch-client-options.py"
+  curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --proto '=https' --tlsv1.2 \
+    "$BASE/patch-client-options.py" -o "$patcher"
+  python3 "$patcher" "$PACKAGE_DIR" || fail "Could not apply the client creation options patch."
+}
+
 patch_installed_nginx_csp() {
   [[ -f "$NGINX_SITE" ]] || {
     printf '\nNo reseller Nginx site was found; no Nginx font policy needed.\n'
@@ -565,6 +573,7 @@ case "$ACTION" in
     download_and_verify_package
     patch_vazirmatn_csp
     patch_managed_client_quota_sync
+    patch_client_creation_options
     make_install_prompts_english
     patch_standalone_certbot
     printf '\nVerified package SHA256:\n'
@@ -579,6 +588,7 @@ case "$ACTION" in
     download_and_verify_package
     patch_vazirmatn_csp
     patch_managed_client_quota_sync
+    patch_client_creation_options
     [[ -f "$PACKAGE_DIR/upgrade.sh" ]] || fail "upgrade.sh not found inside the package."
     printf '\nVerified package SHA256:\n'
     sha256sum "$TMP_DIR/$BASE_ZIP_NAME"
