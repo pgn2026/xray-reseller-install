@@ -598,7 +598,13 @@ backend = rep(
     backend,
 '''@app.middleware("http")
 async def disable_api_response_cache(request: Request, call_next):
-    return await call_next(request)
+    """Prevent browsers/proxies from caching mutable API status responses."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
 ''',
 '''_database_restore_active = False
 _database_api_active_requests = 0
@@ -609,7 +615,9 @@ _database_restore_lock = asyncio.Lock()
 @app.middleware("http")
 async def disable_api_response_cache(request: Request, call_next):
     global _database_api_active_requests
-    if not request.url.path.startswith("/api/") or request.url.path == "/api/admin/database/restore":
+    is_api = request.url.path.startswith("/api/")
+    is_restore = request.url.path == "/api/admin/database/restore"
+    if not is_api or is_restore:
         return await call_next(request)
     async with _database_api_condition:
         if _database_restore_active:
@@ -617,11 +625,19 @@ async def disable_api_response_cache(request: Request, call_next):
                 content=json.dumps({"detail": "بازیابی دیتابیس در حال انجام است؛ چند لحظه بعد دوباره تلاش کنید."}),
                 status_code=503,
                 media_type="application/json",
-                headers={"Retry-After": "3", "Cache-Control": "no-store"},
+                headers={
+                    "Retry-After": "3", "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                    "Pragma": "no-cache", "Expires": "0",
+                },
             )
         _database_api_active_requests += 1
     try:
-        return await call_next(request)
+        response = await call_next(request)
+        if is_api:
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
+        return response
     finally:
         async with _database_api_condition:
             _database_api_active_requests = max(0, _database_api_active_requests - 1)
