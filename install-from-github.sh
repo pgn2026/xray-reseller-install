@@ -390,6 +390,7 @@ patch_installed_nginx_csp() {
 
   if ! python3 - "$NGINX_SITE" <<'PY_FONT_NGINX'
 from pathlib import Path
+import re
 import sys
 
 path = Path(sys.argv[1])
@@ -401,6 +402,17 @@ if old in source:
     source = source.replace(old, new)
 elif new not in source:
     raise SystemExit("The reseller Nginx Content-Security-Policy rule was not recognized.")
+
+# Allow database restore uploads up to the API's 64 MiB limit. Apply the
+# directive to each server block, including the TLS reverse-proxy server.
+if "client_max_body_size" not in source:
+    source, count = re.subn(
+        r"(?m)^(\s*server\s*\{)\s*$",
+        lambda match: match.group(1) + "\n    client_max_body_size 64m;",
+        source,
+    )
+    if count < 1:
+        raise SystemExit("Could not locate a reseller Nginx server block for the upload-size setting.")
 
 path.write_text(source, encoding="utf-8")
 PY_FONT_NGINX
