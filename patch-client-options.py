@@ -510,6 +510,88 @@ new_form = r'''function openCreateClient(inbounds){
 '''
 frontend = frontend[:start] + new_form + frontend[end:]
 
+# Add multi-select controls to the managed-client table.
+frontend = rep(
+    frontend,
+    '<thead><tr><th>شناسه کاربر</th>',
+    '<thead><tr><th><input type="checkbox" id="select-all-clients" aria-label="انتخاب همه کاربران" /></th><th>شناسه کاربر</th>',
+    "client table select-all checkbox"
+)
+frontend = rep(
+    frontend,
+    '<div class="actions" style="margin:0"><button class="btn btn-ghost" id="refresh-clients">همگام‌سازی کامل اطلاعات</button>${!isAdmin?\'<button class="btn btn-primary" id="new-client">+ ساخت کاربر</button>\':\'\'}</div></div>',
+    '<div class="actions" style="margin:0"><button class="btn btn-danger" id="bulk-delete-clients" hidden disabled>حذف انتخاب‌شده‌ها (۰)</button><button class="btn btn-ghost" id="refresh-clients">همگام‌سازی کامل اطلاعات</button>${!isAdmin?\'<button class="btn btn-primary" id="new-client">+ ساخت کاربر</button>\':\'\'}</div></div>',
+    "bulk-delete toolbar button"
+)
+frontend = rep(
+    frontend,
+    '<tr><td colspan="${isAdmin?10:9}" class="empty">',
+    '<tr><td colspan="${isAdmin?11:10}" class="empty">',
+    "client table empty-state colspan"
+)
+
+old_row_prefix = r'''  return `<tr><td><b>${esc(c.label)}</b><br/><span class="mini">${esc(c.email)}</span></td>${isAdmin?`<td>${esc(c.reseller_name||'')}</td>`:''}<td>${esc(c.inbound_remark)}<br/><span class="mini">ID ${fmt(c.inbound_id)}</span></td>'''
+new_row_prefix = r'''  return `<tr><td><input type="checkbox" data-client-select="${c.id}" aria-label="انتخاب ${esc(c.label)}" /></td><td><b>${esc(c.label)}</b><br/><span class="mini">${esc(c.email)}</span></td>${isAdmin?`<td>${esc(c.reseller_name||'')}</td>`:''}<td>${esc(c.inbound_remark)}<br/><span class="mini">ID ${fmt(c.inbound_id)}</span></td>'''
+frontend = rep(frontend, old_row_prefix, new_row_prefix, "client row selection checkbox")
+
+frontend = rep(
+    frontend,
+    '''  scope.querySelectorAll('[data-share]').forEach(b=>b.addEventListener('click',()=>openShare(Number(b.dataset.share))));
+}''',
+    '''  scope.querySelectorAll('[data-share]').forEach(b=>b.addEventListener('click',()=>openShare(Number(b.dataset.share))));
+  scope.querySelector('#select-all-clients')?.addEventListener('change',e=>{
+    scope.querySelectorAll('[data-client-select]').forEach(box=>{box.checked=e.target.checked;});
+    updateClientSelectionUI();
+  });
+  scope.querySelectorAll('[data-client-select]').forEach(box=>box.addEventListener('change',updateClientSelectionUI));
+  scope.querySelector('#bulk-delete-clients')?.addEventListener('click',removeSelectedClients);
+  updateClientSelectionUI();
+}
+
+function updateClientSelectionUI(){
+  const scope=document.getElementById('page-content');
+  if(!scope)return;
+  const boxes=[...scope.querySelectorAll('[data-client-select]')];
+  const selected=boxes.filter(box=>box.checked);
+  const button=scope.querySelector('#bulk-delete-clients');
+  const selectAll=scope.querySelector('#select-all-clients');
+  if(button){
+    button.hidden=selected.length===0;
+    button.disabled=selected.length===0;
+    button.textContent='حذف انتخاب‌شده‌ها ('+selected.length+')';
+  }
+  if(selectAll){
+    selectAll.checked=boxes.length>0&&selected.length===boxes.length;
+    selectAll.indeterminate=selected.length>0&&selected.length<boxes.length;
+  }
+}
+
+async function removeSelectedClients(){
+  const scope=document.getElementById('page-content');
+  if(!scope)return;
+  const ids=[...scope.querySelectorAll('[data-client-select]:checked')].map(box=>Number(box.dataset.clientSelect)).filter(Number.isInteger);
+  if(!ids.length)return;
+  if(!confirm('تعداد '+ids.length+' کاربر انتخاب شده است. این کاربران از پنل اصلی سنایی حذف می‌شوند و سهمیه رزروشده فقط پس از تأیید حذف آزاد خواهد شد. این عملیات قابل بازگشت نیست. ادامه می‌دهید؟'))return;
+  const button=scope.querySelector('#bulk-delete-clients');
+  if(button){button.disabled=true;button.textContent='در حال حذف '+ids.length+' کاربر...';}
+  try{
+    const result=await api('/api/clients/bulk-delete',{method:'POST',body:{client_ids:ids}});
+    await clientsPage();
+    if(result.failed&&result.failed.length){
+      const details=result.failed.slice(0,3).map(item=>'#'+item.client_id+': '+item.message).join(' | ');
+      toast(result.deleted+' کاربر حذف شد؛ '+result.failed.length+' کاربر حذف نشد. '+details,'error');
+    }else{
+      toast(result.message||result.deleted+' کاربر حذف شد.');
+    }
+  }catch(err){
+    toast(err.message,'error');
+    updateClientSelectionUI();
+  }
+}''',
+    "bulk-selection and bulk-delete actions"
+)
+
+
 ast.parse(backend, filename=str(backend_path))
 backend_path.write_text(backend, encoding="utf-8")
 frontend_path.write_text(frontend, encoding="utf-8")
