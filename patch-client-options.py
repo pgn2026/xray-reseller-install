@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 from pathlib import Path
-import ast, hashlib, re, sys
+import ast, hashlib, re, shutil, subprocess, sys
 
 if len(sys.argv) != 2:
     raise SystemExit("Usage: patch-client-options.py PACKAGE_DIR")
@@ -356,11 +356,13 @@ for path in (backend_path, frontend_path):
     if count != 1:
         raise SystemExit(f"Expected exactly one checksum entry for {rel}, found {count}.")
 manifest_path.write_text(manifest, encoding="utf-8")
-PY_CLIENT_OPTIONS
-
-  ( cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS.txt ) || fail "Package integrity failed after client-options patch."
-  if command -v node >/dev/null 2>&1; then
-    node --check "$frontend_path" || fail "Reseller frontend syntax validation failed."
-  fi
-  printf 'Multi-inbound, duration, first-use and Flow options patched; package checksums re-verified.\\n'
-}
+# Verify the package manifest after patching its source-file digests.
+subprocess.run(
+    ["sha256sum", "--check", "SHA256SUMS.txt"],
+    cwd=package_dir,
+    check=True,
+)
+node = shutil.which("node")
+if node:
+    subprocess.run([node, "--check", str(frontend_path)], check=True)
+print("Multi-inbound, duration, first-use and Flow options patched; package checksums re-verified.")
