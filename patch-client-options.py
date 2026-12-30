@@ -335,6 +335,19 @@ new_form = r'''function openCreateClient(inbounds){
   back.querySelector('#cancel-modal').onclick=()=>back.remove();
   back.addEventListener('click',e=>{if(e.target===back)back.remove();});
   const form=back.querySelector('#create-client-form');
+  const flowSelect=form.elements.flow;
+  const inboundChecks=[...form.querySelectorAll('input[name="inbound_ids"]')];
+  const refreshFlowAvailability=()=>{
+    const selected=inboundChecks.filter(check=>check.checked);
+    const allVless=selected.length>0&&selected.every(check=>{
+      const inbound=inbounds.find(item=>Number(item.id)===Number(check.value));
+      return String(inbound?.protocol||'').toLowerCase()==='vless';
+    });
+    flowSelect.disabled=!allVless;
+    if(!allVless)flowSelect.value='';
+  };
+  inboundChecks.forEach(check=>check.addEventListener('change',refreshFlowAvailability));
+  refreshFlowAvailability();
   form.addEventListener('submit',async e=>{
     e.preventDefault();
     const f=new FormData(form);
