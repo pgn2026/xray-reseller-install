@@ -513,6 +513,64 @@ PY_TRANSLATED_MANIFEST
 }
 
 
+patch_license_api_default() {
+  python3 - "$INSTALL_SCRIPT" "$PACKAGE_DIR/SHA256SUMS.txt" <<'PY_LICENSE_API'
+from pathlib import Path
+import hashlib
+import re
+import sys
+
+installer = Path(sys.argv[1])
+manifest = Path(sys.argv[2])
+source = installer.read_text(encoding="utf-8")
+url = "https://license-api.jetgaam.ir:9443"
+api_placeholder = "\${" + "API}"
+markers = (
+    "License API base URL [" + api_placeholder + "]:",
+    "آدرس پایه License API [" + api_placeholder + "]:",
+)
+
+lines = source.splitlines(keepends=True)
+matches = []
+for index, line in enumerate(lines):
+    if any(marker in line for marker in markers):
+        if not re.search(r"\bread\b", line):
+            raise SystemExit("Found the License API prompt, but it is not a standard read command.")
+        variable_match = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*$", line.rstrip("\r\n"))
+        if not variable_match:
+            raise SystemExit("Could not identify the variable receiving the License API prompt.")
+        matches.append((index, line[:len(line) - len(line.lstrip())], variable_match.group(1)))
+
+if len(matches) != 1:
+    raise SystemExit(
+        f"Expected exactly one License API base URL prompt, found {len(matches)}. "
+        "No installer changes were made."
+    )
+
+index, indent, input_variable = matches[0]
+replacement = f'\${indent}API="\${url}"\n'
+if input_variable != "API":
+    replacement += f'\${indent}{input_variable}="\${url}"\n'
+lines[index] = replacement
+updated = "".join(lines)
+
+if any(marker in updated for marker in markers):
+    raise SystemExit("The License API prompt was not fully removed.")
+
+installer.write_text(updated, encoding="utf-8")
+content = manifest.read_text(encoding="utf-8")
+digest = hashlib.sha256(installer.read_bytes()).hexdigest()
+pattern = r"^[0-9a-f]{64}  \./install\.sh$"
+content, count = re.subn(pattern, f"\${digest}  ./install.sh", content, flags=re.MULTILINE)
+if count != 1:
+    raise SystemExit(f"Expected exactly one ./install.sh checksum entry, found {count}.")
+manifest.write_text(content, encoding="utf-8")
+PY_LICENSE_API
+
+  bash -n "$INSTALL_SCRIPT" || fail "License API default patch failed Bash syntax validation."
+  printf 'License API base URL fixed; installer will not ask for it.\\n'
+}
+
 patch_standalone_certbot() {
   python3 - "$INSTALL_SCRIPT" "$PACKAGE_DIR/SHA256SUMS.txt" <<'PY_STANDALONE'
 from pathlib import Path
@@ -577,6 +635,7 @@ case "$ACTION" in
     patch_managed_client_quota_sync
     patch_client_creation_options
     make_install_prompts_english
+    patch_license_api_default
     patch_standalone_certbot
     printf '\nVerified package SHA256:\n'
     sha256sum "$TMP_DIR/$BASE_ZIP_NAME"
