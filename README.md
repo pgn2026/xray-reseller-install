@@ -39,6 +39,17 @@ The current GitHub management installer applies a verified compatibility patch d
 
 In X-UI/Senayi, `totalGB=0` means unlimited. The reseller currently uses finite quota reservations, so the synchronization patch retains the existing local reservation for a remote unlimited value rather than treating it as a zero-cost allocation.
 
+## Client creation options
+
+The management installer applies a verified patch during both fresh installation and update. The create-client form supports:
+
+- Selecting multiple permitted Inbounds for one client identity.
+- Duration in days. Zero means no time-based expiry.
+- Start After First Use. The X-UI/Senayi API stores this as a negative `expiryTime` duration; the panel starts the countdown after the first real traffic.
+- Flow: `None`, `xtls-rprx-vision`, or `xtls-rprx-vision-udp443`. Flow can be used only when all selected Inbounds are VLESS.
+
+The reseller stores the selected Inbound IDs and Flow, and its sync job refreshes the memberships from the main panel. Existing single-Inbound records are migrated to a one-item Inbound list automatically. The central License API management menu must also be updated so its broker allowlist accepts the Flow field.
+
 ## Upgrade safety
 
 The upgrade procedure preserves the existing reseller database and configuration and creates backups before updating application files.
