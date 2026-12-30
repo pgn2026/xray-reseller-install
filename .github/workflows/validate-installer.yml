@@ -56,6 +56,36 @@ jobs:
           fi
           bash -n "$INSTALL_SCRIPT"
           (cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS.txt)
+          python - "$PACKAGE_DIR/payload/xray-reseller/backend/main.py" "$PACKAGE_DIR/payload/xray-reseller/frontend/app.js" <<'PY_DATABASE_FEATURE'
+          from pathlib import Path
+          import sys
+
+          backend = Path(sys.argv[1]).read_text(encoding="utf-8")
+          frontend = Path(sys.argv[2]).read_text(encoding="utf-8")
+          backend_checks = [
+              'b"SQLite format 3\\x00"',
+              'PRAGMA integrity_check',
+              'Depends(admin_user)',
+              '/api/admin/database/backup',
+              '/api/admin/database/restore',
+              'before_restore',
+              '_database_restore_active',
+              'DELETE FROM sessions',
+          ]
+          frontend_checks = [
+              "database','پشتیبان و بازیابی",
+              "async function databasePage()",
+              "/api/admin/database/restore",
+              "RESTORE",
+          ]
+          for marker in backend_checks:
+              if marker not in backend:
+                  raise SystemExit("Missing database backup/restore backend guard: " + marker)
+          for marker in frontend_checks:
+              if marker not in frontend:
+                  raise SystemExit("Missing database backup/restore UI feature: " + marker)
+          print("Database backup/restore guards and administrator UI checks passed.")
+          PY_DATABASE_FEATURE
       - name: Apply patcher and validate the final package
         run: |
           sha256sum --check SHA256SUMS-v1.2.2.txt
@@ -72,16 +102,3 @@ jobs:
           FRONTEND="$PACKAGE_DIR/payload/xray-reseller/frontend/app.js"
           node --check "$FRONTEND"
           (cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS.txt)
-          INSPECT_DIR="$RUNNER_TEMP/reseller-source"
-          mkdir -p "$INSPECT_DIR"
-          cp "$PACKAGE_DIR/payload/xray-reseller/backend/main.py" "$INSPECT_DIR/backend-main.py"
-          cp "$PACKAGE_DIR/payload/xray-reseller/frontend/app.js" "$INSPECT_DIR/frontend-app.js"
-          echo "INSPECT_DIR=$INSPECT_DIR" >> "$GITHUB_ENV"
-      - name: Export application source snapshot for review
-        uses: actions/upload-artifact@v4
-        with:
-          name: reseller-application-source
-          path: |
-            ${{ env.INSPECT_DIR }}/backend-main.py
-            ${{ env.INSPECT_DIR }}/frontend-app.js
-          retention-days: 1
