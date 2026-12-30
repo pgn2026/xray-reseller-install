@@ -1042,8 +1042,11 @@ async function databasePage(){
     }
     const blob=await response.blob();
     const objectUrl=URL.createObjectURL(blob);
+    const disposition=response.headers.get('content-disposition')||'';
+    const filenameMatch=disposition.match(/filename="?([^";]+)"?/i);
+    const downloadName=filenameMatch?filenameMatch[1]:(fallbackName||'xray_reseller_backup.db');
     const link=document.createElement('a');
-    link.href=objectUrl;link.download=fallbackName||'xray_reseller_backup.db';
+    link.href=objectUrl;link.download=downloadName;
     document.body.appendChild(link);link.click();link.remove();
     setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);
   }
