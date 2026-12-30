@@ -843,10 +843,9 @@ async def restore_database(
         session_hash = hashlib.sha256(session_token.encode()).hexdigest()
         with db() as con:
             still_admin = con.execute(
-                """SELECT u.id
-                   FROM sessions s JOIN users u ON u.id=s.user_id
-                   WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>?
-                     AND u.role='admin' AND u.active=1""",
+                "SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id "
+                "WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>? "
+                "AND u.role='admin' AND u.active=1",
                 (session_hash, user["id"], now_iso()),
             ).fetchone()
         if not still_admin:
