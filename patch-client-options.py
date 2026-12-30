@@ -379,9 +379,11 @@ new_form = r'''function openCreateClient(inbounds){
   const options=inbounds.map(i=>'<label style="display:flex;align-items:center;gap:9px;padding:7px 4px;font-size:13px;border-bottom:1px solid #edf1f6"><input type="checkbox" name="inbound_ids" value="'+i.id+'" '+(defaultInbound&&i.id===defaultInbound.id?'checked':'')+' /><span><b>'+esc(i.remark)+'</b><span class="mini"> · '+esc(i.protocol)+' · '+esc(i.port)+' · ID '+fmt(i.id)+'</span></span></label>').join('');
   const back=document.createElement('div');back.className='modal-back';
   back.innerHTML='<form class="modal" id="create-client-form">'+
-    '<h3>ساخت کاربر Xray</h3>'+
-    '<div class="notice">کاربر با یک شناسه ساخته می‌شود و می‌تواند هم‌زمان روی چند Inbound فعال باشد. حجم از سهمیه شما رزرو می‌شود.</div>'+
-    '<div class="field"><label>شناسه کاربر (فقط حروف انگلیسی، عدد، نقطه، خط تیره)</label><input name="label" required minlength="2" maxlength="48" pattern="[A-Za-z0-9_.-]+" placeholder="customer01" /></div>'+
+    '<h3>ساخت تکی یا بالک کاربران Xray</h3>'+
+    '<div class="notice">برای ساخت یک کاربر تعداد را ۱ بگذارید. برای بالک، پیشوند و تعداد را وارد کنید؛ نام‌ها به‌صورت خودکار شماره‌گذاری می‌شوند. تنظیمات برای همه کاربران یکسان است.</div>'+
+    '<div class="form-grid" style="margin-top:12px">'+
+    '<div class="field"><label>پیشوند شناسه کاربر</label><input name="label" required minlength="2" maxlength="48" pattern="[A-Za-z0-9_.-]+" placeholder="customer" /></div>'+
+    '<div class="field"><label>تعداد کاربران</label><input name="quantity" type="number" min="1" max="50" step="1" value="1" required /><span class="mini">حداکثر ۵۰ کاربر در هر عملیات؛ نمونه: customer01، customer02</span></div></div>'+
     '<div class="field" style="margin-top:12px"><label>Inboundها (امکان انتخاب هم‌زمان چند مورد)</label><div style="border:1px solid #dce3ed;border-radius:9px;padding:8px;max-height:190px;overflow:auto">'+options+'</div></div>'+
     '<div class="form-grid" style="margin-top:12px">'+
     '<div class="field"><label>حجم سرویس (GB)</label><input name="quota_gb" type="number" min="1" max="100000" step="1" required value="5" /></div>'+
@@ -391,8 +393,10 @@ new_form = r'''function openCreateClient(inbounds){
     '<p class="hint">اگر Start After First Use فعال باشد، مدت اعتبار پس از اولین ترافیک واقعی شروع می‌شود. در غیر این صورت، از زمان ساخت کاربر محاسبه می‌شود.</p>'+
     '<div class="modal-foot"><button class="btn btn-primary" type="submit">ساخت کاربر در سرور</button><button class="btn btn-ghost" type="button" id="cancel-modal">انصراف</button></div><div id="modal-message"></div></form>';
   document.body.appendChild(back);
-  back.querySelector('#cancel-modal').onclick=()=>back.remove();
-  back.addEventListener('click',e=>{if(e.target===back)back.remove();});
+  let bulkRunning=false;
+  const cancelModal=back.querySelector('#cancel-modal');
+  cancelModal.onclick=()=>{if(!bulkRunning)back.remove();};
+  back.addEventListener('click',e=>{if(e.target===back&&!bulkRunning)back.remove();});
   const form=back.querySelector('#create-client-form');
   const flowSelect=form.elements.flow;
   const inboundChecks=[...form.querySelectorAll('input[name="inbound_ids"]')];
@@ -412,17 +416,39 @@ new_form = r'''function openCreateClient(inbounds){
     const f=new FormData(form);
     const inboundIds=[...form.querySelectorAll('input[name="inbound_ids"]:checked')].map(x=>Number(x.value));
     if(!inboundIds.length){back.querySelector('#modal-message').innerHTML='<div class="notice error">حداقل یک Inbound انتخاب کنید.</div>';return;}
+    const baseLabel=String(f.get('label')||'').trim();
+    const quantity=Number(f.get('quantity')||1);
     const durationDays=Number(f.get('duration_days')||0), quotaGb=Number(f.get('quota_gb'));
+    if(!/^[A-Za-z0-9_.-]{2,48}$/.test(baseLabel)){back.querySelector('#modal-message').innerHTML='<div class="notice error">پیشوند باید ۲ تا ۴۸ کاراکتر و فقط شامل حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد.</div>';return;}
+    if(!Number.isInteger(quantity)||quantity<1||quantity>50){back.querySelector('#modal-message').innerHTML='<div class="notice error">تعداد کاربران باید عدد صحیح بین ۱ تا ۵۰ باشد.</div>';return;}
+    const suffixWidth=String(quantity).length;
+    if(quantity>1&&baseLabel.length+suffixWidth>48){back.querySelector('#modal-message').innerHTML='<div class="notice error">پیشوند برای این تعداد طولانی است؛ چند کاراکتر کوتاه‌تر وارد کنید.</div>';return;}
     if(!Number.isInteger(durationDays)||durationDays<0||durationDays>36500){back.querySelector('#modal-message').innerHTML='<div class="notice error">مدت اعتبار باید عدد صحیح بین ۰ تا ۳۶۵۰۰ روز باشد.</div>';return;}
     if(!Number.isInteger(quotaGb)||quotaGb<1||quotaGb>100000){back.querySelector('#modal-message').innerHTML='<div class="notice error">حجم باید عدد صحیح بین ۱ تا ۱۰۰۰۰۰ گیگابایت باشد.</div>';return;}
-    const payload={label:f.get('label'),inbound_ids:inboundIds,quota_gb:quotaGb,duration_days:durationDays,start_after_first_use:f.get('start_after_first_use')==='on',flow:f.get('flow')||''};
-    const btn=form.querySelector('[type=submit]');btn.disabled=true;btn.textContent='در حال ساخت...';
+    const payload={inbound_ids:inboundIds,quota_gb:quotaGb,duration_days:durationDays,start_after_first_use:f.get('start_after_first_use')==='on',flow:f.get('flow')||''};
+    const btn=form.querySelector('[type=submit]');
+    const message=back.querySelector('#modal-message');
+    btn.disabled=true;cancelModal.disabled=true;bulkRunning=true;btn.textContent=quantity>1?'در حال ساخت بالک...':'در حال ساخت...';
     try{
-      const result=await api('/api/clients',{method:'POST',body:payload});
-      back.remove();toast(result.subscription_url?'کاربر ساخته شد؛ لینک اشتراک آماده است.':'کاربر ساخته شد. برای لینک، آدرس پایه اشتراک را مدیر تنظیم کند.');clientsPage();
+      let result;
+      if(quantity===1){
+        result=await api('/api/clients',{method:'POST',body:{...payload,label:baseLabel}});
+        back.remove();clientsPage();
+        toast(result.subscription_url?'کاربر ساخته شد؛ لینک اشتراک آماده است.':'کاربر ساخته شد.');
+      }else{
+        result=await api('/api/clients/bulk',{method:'POST',body:{...payload,prefix:baseLabel,quantity}});
+        back.remove();clientsPage();
+        if(result.success){
+          toast(String(result.created)+' کاربر با موفقیت ساخته شد.');
+        }else{
+          toast(String(result.created)+' کاربر از '+String(result.requested)+' کاربر ساخته شد. توقف در '+String(result.failed_label||'کاربر بعدی')+': '+String(result.error||'خطای نامشخص'),'error');
+        }
+      }
     }catch(err){
-      back.querySelector('#modal-message').innerHTML='<div class="notice error">'+esc(err.message)+'</div>';
-      btn.disabled=false;btn.textContent='ساخت کاربر در سرور';
+      bulkRunning=false;
+      cancelModal.disabled=false;
+      message.innerHTML='<div class="notice error">'+esc(err.message)+'</div>';
+      btn.disabled=false;btn.textContent='تلاش دوباره';
     }
   });
 }
