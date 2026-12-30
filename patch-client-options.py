@@ -847,13 +847,16 @@ async def restore_database(
         if not session_token:
             raise HTTPException(401, "نشست مدیر کل معتبر نیست؛ دوباره وارد شوید.")
         session_hash = hashlib.sha256(session_token.encode()).hexdigest()
-        with db() as con:
-            still_admin = con.execute(
+        auth_con = db()
+        try:
+            still_admin = auth_con.execute(
                 "SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id "
                 "WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>? "
                 "AND u.role='admin' AND u.active=1",
                 (session_hash, user["id"], now_iso()),
             ).fetchone()
+        finally:
+            auth_con.close()
         if not still_admin:
             raise HTTPException(401, "نشست مدیر کل منقضی یا باطل شده است؛ دوباره وارد شوید.")
 
@@ -909,16 +912,17 @@ async def restore_database(
             try:
                 _restore_database_file(upload_path)
                 init_db()
-                with db() as con:
+                audit_con = db()
+                try:
                     # Restored sessions may belong to old browsers or revoked users.
                     # Force every account to authenticate again after a restore.
-                    con.execute("DELETE FROM sessions")
-                    actor = con.execute(
+                    audit_con.execute("DELETE FROM sessions")
+                    actor = audit_con.execute(
                         "SELECT id FROM users WHERE id=? AND role='admin' AND active=1",
                         (user["id"],),
                     ).fetchone()
                     actor_id = int(actor["id"]) if actor else None
-                    con.execute(
+                    audit_con.execute(
                         "INSERT INTO audit_log(actor_id,action,target,details,created_at) VALUES(?,?,?,?,?)",
                         (
                             actor_id, "database_restored", "reseller_database",
@@ -926,7 +930,9 @@ async def restore_database(
                             now_iso(),
                         ),
                     )
-                    con.commit()
+                    audit_con.commit()
+                finally:
+                    audit_con.close()
             except Exception as exc:
                 try:
                     _restore_database_file(emergency_backup)
