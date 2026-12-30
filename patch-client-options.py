@@ -730,7 +730,7 @@ def _validate_database_backup(path: Path) -> None:
         required_columns = {
             "users": {
                 "id", "username", "display_name", "password_hash",
-                "role", "active", "created_at",
+                "role", "quota_gb", "active", "created_at",
             },
             "sessions": {"token_hash", "user_id", "expires_at"},
             "settings": {"key", "value"},
@@ -738,6 +738,12 @@ def _validate_database_backup(path: Path) -> None:
                 "id", "reseller_id", "email", "client_label", "inbound_id",
                 "inbound_remark", "quota_gb", "used_bytes", "remote_enabled",
                 "status", "created_at", "updated_at",
+            },
+            "audit_log": {"id", "actor_id", "action", "target", "details", "created_at"},
+            "auth_throttle": {"scope_hash", "window_started", "attempts", "blocked_until"},
+            "usage_daily": {"id", "client_id", "reseller_id", "day", "used_bytes", "quota_gb"},
+            "qos_inbound_limits": {
+                "inbound_id", "port", "download_mbps", "upload_mbps", "active", "updated_at",
             },
         }
         for table, expected in required_columns.items():
