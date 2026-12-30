@@ -59,6 +59,15 @@ The create-client form supports single-user creation and bulk creation. Quantity
 - Each user is created through the normal server-side client-creation flow, so reseller quota and license capacity checks still apply to every user.
 - If quota or license capacity runs out during a batch, creation stops. Previously created users are kept, and the result reports the number created and the reason for stopping.
 
+## Multi-select and bulk delete
+
+The managed-client table now has a checkbox on each row and a select-all checkbox in the header. Selecting one or more users reveals the bulk-delete button.
+
+- Up to 50 users can be selected in one operation.
+- A confirmation prompt shows the selected count before deletion.
+- Each user is deleted through the existing single-user delete path. The local record is removed and reserved quota is released only after deletion from the main Senayi panel is confirmed.
+- If remote deletion is not confirmed for a user, its local record and license/quota reservation are preserved; the other selected users are still processed and the result reports successes and failures.
+
 ## Upgrade safety
 
 The upgrade procedure preserves the existing reseller database and configuration and creates backups before updating application files.
