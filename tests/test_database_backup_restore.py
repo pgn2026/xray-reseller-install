@@ -96,6 +96,10 @@ with tempfile.TemporaryDirectory(prefix="xray-reseller-db-test-") as temp:
             quota_gb INTEGER, used_bytes INTEGER, remote_enabled INTEGER,
             status TEXT, created_at TEXT, updated_at TEXT
         );
+        CREATE TABLE audit_log(id INTEGER PRIMARY KEY, actor_id INTEGER, action TEXT, target TEXT, details TEXT, created_at TEXT);
+        CREATE TABLE auth_throttle(scope_hash TEXT, window_started INTEGER, attempts INTEGER, blocked_until INTEGER);
+        CREATE TABLE usage_daily(id INTEGER PRIMARY KEY, client_id INTEGER, reseller_id INTEGER, day TEXT, used_bytes INTEGER, quota_gb INTEGER);
+        CREATE TABLE qos_inbound_limits(inbound_id INTEGER PRIMARY KEY, port INTEGER, download_mbps REAL, upload_mbps REAL, active INTEGER, updated_at TEXT);
         CREATE TABLE marker(value TEXT);
         INSERT INTO users VALUES(1, 'admin', 'Admin', 'hash', 'admin', 1, '2026-01-01');
         INSERT INTO settings VALUES('restore-test', 'snapshot-value');
@@ -156,6 +160,10 @@ with tempfile.TemporaryDirectory(prefix="xray-reseller-db-test-") as temp:
             quota_gb INTEGER, used_bytes INTEGER, remote_enabled INTEGER,
             status TEXT, created_at TEXT, updated_at TEXT
         );
+        CREATE TABLE audit_log(id INTEGER PRIMARY KEY, actor_id INTEGER, action TEXT, target TEXT, details TEXT, created_at TEXT);
+        CREATE TABLE auth_throttle(scope_hash TEXT, window_started INTEGER, attempts INTEGER, blocked_until INTEGER);
+        CREATE TABLE usage_daily(id INTEGER PRIMARY KEY, client_id INTEGER, reseller_id INTEGER, day TEXT, used_bytes INTEGER, quota_gb INTEGER);
+        CREATE TABLE qos_inbound_limits(inbound_id INTEGER PRIMARY KEY, port INTEGER, download_mbps REAL, upload_mbps REAL, active INTEGER, updated_at TEXT);
         INSERT INTO users VALUES(2, 'reseller', 'Reseller', 'hash', 'reseller', 1, '2026-01-01');
         """
     )
