@@ -713,7 +713,7 @@ def _validate_database_backup(path: Path) -> None:
     if not path.is_file() or path.stat().st_size < 100:
         raise ValueError("فایل انتخاب‌شده خالی یا ناقص است.")
     with path.open("rb") as handle:
-        if handle.read(16) != b"SQLite format 3\\x00":
+        if handle.read(16) != b"SQLite format 3\x00":
             raise ValueError("فایل انتخاب‌شده یک دیتابیس SQLite معتبر نیست.")
 
     connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=15)
@@ -834,14 +834,23 @@ async def restore_database(
     global _database_restore_active, _managed_clients_sync_task
 
     async with _database_restore_lock:
-        # Re-check the administrator after waiting for another restore operation.
+        # Re-check the exact session after waiting for another restore operation.
+        # A previous restore invalidates every session; a queued restore must not
+        # continue merely because the same admin account still exists.
+        session_token = request.cookies.get(SESSION_COOKIE)
+        if not session_token:
+            raise HTTPException(401, "نشست مدیر کل معتبر نیست؛ دوباره وارد شوید.")
+        session_hash = hashlib.sha256(session_token.encode()).hexdigest()
         with db() as con:
             still_admin = con.execute(
-                "SELECT id FROM users WHERE id=? AND role='admin' AND active=1",
-                (user["id"],),
+                """SELECT u.id
+                   FROM sessions s JOIN users u ON u.id=s.user_id
+                   WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>?
+                     AND u.role='admin' AND u.active=1""",
+                (session_hash, user["id"], now_iso()),
             ).fetchone()
         if not still_admin:
-            raise HTTPException(401, "حساب مدیر کل دیگر معتبر نیست؛ دوباره وارد شوید.")
+            raise HTTPException(401, "نشست مدیر کل منقضی یا باطل شده است؛ دوباره وارد شوید.")
 
         async with _database_api_condition:
             _database_restore_active = True
