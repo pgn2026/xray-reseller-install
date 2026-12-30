@@ -1,3 +1,5 @@
+# Changelog 1.2.2
+
 # Xray Reseller 1.2.2
 
 ## Requirements
@@ -49,3 +51,11 @@
 - Reuses the existing single-client deletion path for each selected user, preserving remote confirmation, audit records, ownership checks, and safe quota/license-capacity release.
 - Failed remote deletions retain their local records and reservations; other selected users continue to be processed and partial results are returned.
 - Applied by the GitHub management installer during both install and update; no database schema change is required.
+## Database backup and restore
+
+- Added a global-admin-only database backup and restore page.
+- Added consistent SQLite snapshot downloads and a server-side list of the latest 20 backups.
+- Added SQLite integrity/schema validation and a 64 MiB restore upload limit.
+- Restore creates an automatic emergency backup, temporarily pauses API activity and periodic sync, invalidates all sessions after success, and attempts rollback if restoration fails.
+- Updated the reseller Nginx site to accept database restore uploads up to 64 MiB.
+
