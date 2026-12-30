@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+from pathlib import Path
+import ast, hashlib, re, sys
+
+if len(sys.argv) != 2:
+    raise SystemExit("Usage: patch-client-options.py PACKAGE_DIR")
+
+package_dir = Path(sys.argv[1]).resolve()
+backend_path = package_dir / "payload/xray-reseller/backend/main.py"
+frontend_path = package_dir / "payload/xray-reseller/frontend/app.js"
+manifest_path = package_dir / "SHA256SUMS.txt"
+for path in (backend_path, frontend_path, manifest_path):
+    if not path.is_file():
+        raise SystemExit("Required package file is missing: " + str(path))
+
+backend = backend_path.read_text(encoding="utf-8")
+frontend = frontend_path.read_text(encoding="utf-8")
+
+def rep(text, old, new, label):
+    if old in text:
+        return text.replace(old, new, 1)
+    if new in text:
+        return text
+    raise SystemExit("Expected code block not found: " + label)
+
+backend = rep(backend,
+'''                inbound_remark TEXT NOT NULL,
+                quota_gb INTEGER NOT NULL CHECK(quota_gb > 0),
+                sub_id TEXT NOT NULL DEFAULT '',
+''',
+'''                inbound_remark TEXT NOT NULL,
+                quota_gb INTEGER NOT NULL CHECK(quota_gb > 0),
+                inbound_ids_json TEXT NOT NULL DEFAULT '[]',
+                flow TEXT NOT NULL DEFAULT '',
+                sub_id TEXT NOT NULL DEFAULT '',
+''', "managed_clients schema")
+
+backend = rep(backend,
+'''        if "expiry_time" not in existing:
+            con.execute("ALTER TABLE managed_clients ADD COLUMN expiry_time INTEGER NOT NULL DEFAULT 0")
+        con.execute("INSERT OR IGNORE INTO settings(key,value) VALUES('quota_pool_gb','10000')")
+''',
+'''        if "expiry_time" not in existing:
+            con.execute("ALTER TABLE managed_clients ADD COLUMN expiry_time INTEGER NOT NULL DEFAULT 0")
+        if "inbound_ids_json" not in existing:
+            con.execute("ALTER TABLE managed_clients ADD COLUMN inbound_ids_json TEXT NOT NULL DEFAULT '[]'")
+            con.execute("UPDATE managed_clients SET inbound_ids_json='[' || inbound_id || ']'")
+        if "flow" not in existing:
+            con.execute("ALTER TABLE managed_clients ADD COLUMN flow TEXT NOT NULL DEFAULT ''")
+        con.execute("INSERT OR IGNORE INTO settings(key,value) VALUES('quota_pool_gb','10000')")
+''', "database migration")
+
+backend = rep(backend,
+'''            entry = by_email.setdefault(email, {
+                "email": client["email"], "enable": client.get("enable", True),
+                "subId": client.get("subId", ""), "expiryTime": int(client.get("expiryTime") or 0),
+                "totalGB": int(client.get("totalGB") or 0), "traffic": {"up": 0, "down": 0},
+                "lastOnline": 0
+            })
+            # Our panel creates each managed client on one inbound. Summing
+''',
+'''            entry = by_email.setdefault(email, {
+                "email": client["email"], "enable": client.get("enable", True),
+                "subId": client.get("subId", ""), "expiryTime": int(client.get("expiryTime") or 0),
+                "totalGB": int(client.get("totalGB") or 0), "traffic": {"up": 0, "down": 0},
+                "lastOnline": 0, "inbound_ids": [], "inbound_remarks": [],
+                "flow": str(client.get("flow") or "")
+            })
+            remote_inbound_id = int(inbound.get("id") or 0)
+            if remote_inbound_id > 0 and remote_inbound_id not in entry["inbound_ids"]:
+                entry["inbound_ids"].append(remote_inbound_id)
+                remote_remark = str(inbound.get("remark") or inbound.get("tag") or f"Inbound {remote_inbound_id}")
+                entry["inbound_remarks"].append(remote_remark)
+            if client.get("flow"):
+                entry["flow"] = str(client.get("flow"))
+            # Our panel creates each managed client on one inbound. Summing
+''', "remote inbound membership")
+
+backend = rep(backend,
+'''                if remote_quota_gb != int(row["quota_gb"]):
+                    _sync_logger.info(
+                        "Synchronized remote quota for %s: %s GB -> %s GB",
+                        row["email"], row["quota_gb"], remote_quota_gb
+                    )
+
+                con.execute(
+                    "UPDATE managed_clients SET quota_gb=?, used_bytes=?, remote_enabled=?, sub_id=?, expiry_time=?, status=?, updated_at=? WHERE id=?",
+                    (remote_quota_gb, used, int(enabled), sub_id, expiry, status, now_iso(), row["id"]),
+                )
+''',
+'''                if remote_quota_gb != int(row["quota_gb"]):
+                    _sync_logger.info(
+                        "Synchronized remote quota for %s: %s GB -> %s GB",
+                        row["email"], row["quota_gb"], remote_quota_gb
+                    )
+
+                remote_ids = item.get("inbound_ids") or [int(row["inbound_id"])]
+                remote_ids = list(dict.fromkeys(int(value) for value in remote_ids if int(value) > 0))
+                if not remote_ids:
+                    remote_ids = [int(row["inbound_id"])]
+                remote_remarks = item.get("inbound_remarks") or []
+                inbound_remark = " / ".join(str(value) for value in remote_remarks if value) or row["inbound_remark"]
+                remote_flow = str(item.get("flow") or row["flow"] or "")
+
+                con.execute(
+                    "UPDATE managed_clients SET quota_gb=?, used_bytes=?, remote_enabled=?, sub_id=?, expiry_time=?, status=?, inbound_ids_json=?, inbound_remark=?, flow=?, updated_at=? WHERE id=?",
+                    (remote_quota_gb, used, int(enabled), sub_id, expiry, status, json.dumps(remote_ids, separators=(",", ":")), inbound_remark, remote_flow, now_iso(), row["id"]),
+                )
+''', "managed-client synchronization")
+
+backend = rep(backend,
+'''                status = "expired" if expiry and expiry <= int(datetime.now(timezone.utc).timestamp() * 1000) else "active"
+''',
+'''                status = "expired" if expiry > 0 and expiry <= int(datetime.now(timezone.utc).timestamp() * 1000) else "active"
+''', "delayed-start status handling")
+
+backend = rep(backend,
+'''class ClientCreate(BaseModel):
+    label: str = Field(min_length=2, max_length=48, pattern=r"^[A-Za-z0-9_.-]+$")
+    inbound_id: int = Field(gt=0)
+    quota_gb: int = Field(ge=1, le=100000)
+    expiry_at: str | None = Field(default=None, max_length=40)
+''',
+'''class ClientCreate(BaseModel):
+    label: str = Field(min_length=2, max_length=48, pattern=r"^[A-Za-z0-9_.-]+$")
+    inbound_ids: list[int] = Field(default_factory=list, min_length=1, max_length=32)
+    inbound_id: int | None = Field(default=None, gt=0)  # legacy single-inbound clients
+    quota_gb: int = Field(ge=1, le=100000)
+    duration_days: int = Field(default=0, ge=0, le=36500)
+    start_after_first_use: bool = False
+    flow: str = Field(default="", max_length=80)
+    expiry_at: str | None = Field(default=None, max_length=40)  # legacy absolute expiry
+''', "ClientCreate model")
+
+backend = rep(backend,
+'''    for row in rows:
+        item = remote.get(row["email"].lower())
+        out.append({
+            "id": row["id"], "email": row["email"], "label": row["client_label"],
+            "inbound_id": row["inbound_id"], "inbound_remark": row["inbound_remark"],
+''',
+'''    for row in rows:
+        item = remote.get(row["email"].lower())
+        try:
+            inbound_ids = [int(value) for value in json.loads(row["inbound_ids_json"] or "[]") if int(value) > 0]
+        except (TypeError, ValueError, json.JSONDecodeError):
+            inbound_ids = []
+        if not inbound_ids:
+            inbound_ids = [int(row["inbound_id"])]
+        out.append({
+            "id": row["id"], "email": row["email"], "label": row["client_label"],
+            "inbound_id": row["inbound_id"], "inbound_ids": inbound_ids,
+            "inbound_remark": row["inbound_remark"], "flow": row["flow"],
+''', "client list response")
+
+start = backend.find('@app.post("/api/clients")')
+end = backend.find('@app.patch("/api/clients/{client_id}/quota")', start)
+if start < 0 or end < 0:
+    raise SystemExit("Could not locate create-client endpoint.")
+new_endpoint = '''@app.post("/api/clients")
+async def create_client(payload: ClientCreate, user: dict[str, Any] = Depends(current_user)):
+    if user["role"] != "reseller":
+        raise HTTPException(403, "ساخت کاربر فقط از حساب نماینده انجام می‌شود.")
+    await sync_managed_clients()
+    license_status = await require_active_license()
+    max_users = int(license_status["max_users"])
+
+    inbound_ids = payload.inbound_ids or ([payload.inbound_id] if payload.inbound_id else [])
+    if not inbound_ids or len(inbound_ids) > 32 or any(value <= 0 for value in inbound_ids):
+        raise HTTPException(400, "حداقل یک و حداکثر ۳۲ Inbound معتبر انتخاب کنید.")
+    if len(set(inbound_ids)) != len(inbound_ids):
+        raise HTTPException(400, "یک Inbound را بیش از یک بار انتخاب نکنید.")
+
+    inbounds = await remote_request("GET", "inbounds/list")
+    if not isinstance(inbounds, list):
+        raise HTTPException(502, "فهرست Inboundهای سرور اصلی معتبر نیست.")
+    inbound_by_id = {
+        int(item.get("id")): item
+        for item in inbounds if isinstance(item, dict) and item.get("id") is not None
+    }
+    selected_items = [inbound_by_id.get(inbound_id) for inbound_id in inbound_ids]
+    if any(item is None for item in selected_items):
+        raise HTTPException(400, "یکی از Inboundهای انتخاب‌شده در سرور اصلی پیدا نشد.")
+
+    with db() as con:
+        allowed = get_allowed_inbound_ids(con, inbounds)
+    if any(inbound_id not in allowed for inbound_id in inbound_ids):
+        raise HTTPException(403, "یکی از Inboundهای انتخاب‌شده توسط مدیر کل برای نمایندگان مجاز نشده است.")
+
+    flow = payload.flow.strip()
+    allowed_flows = {"", "xtls-rprx-vision", "xtls-rprx-vision-udp443"}
+    if flow not in allowed_flows:
+        raise HTTPException(400, "مقدار Flow انتخاب‌شده پشتیبانی نمی‌شود.")
+    if flow and any(str(item.get("protocol") or "").lower() != "vless" for item in selected_items):
+        raise HTTPException(400, "Flow فقط برای Inboundهای VLESS قابل انتخاب است.")
+
+    if payload.duration_days > 0 and payload.expiry_at:
+        raise HTTPException(400, "مدت اعتبار را با تاریخ انقضای قدیمی هم‌زمان ارسال نکنید.")
+    if payload.duration_days > 0:
+        duration_ms = payload.duration_days * 86400000
+        if payload.start_after_first_use:
+            expiry_ms = -duration_ms
+        else:
+            expiry_ms = int(datetime.now(timezone.utc).timestamp() * 1000) + duration_ms
+    else:
+        expiry_ms = parse_expiry_ms(payload.expiry_at) if payload.expiry_at else 0
+
+    sub_id = secrets.token_urlsafe(18).replace("-", "").replace("_", "")[:24]
+    first_inbound_id = inbound_ids[0]
+    inbound_remarks = [
+        str(item.get("remark") or item.get("tag") or f"Inbound {inbound_id}")
+        for inbound_id, item in zip(inbound_ids, selected_items)
+    ]
+    combined_remark = " / ".join(inbound_remarks)
+
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        installed_users = int(con.execute(
+            "SELECT COUNT(*) FROM managed_clients WHERE status<>'missing'"
+        ).fetchone()[0])
+        if installed_users >= max_users:
+            con.rollback()
+            raise HTTPException(403, f"سقف لایسنس شما {max_users} کاربر است و اکنون {installed_users} کاربر ثبت‌شده دارید. برای ساخت کاربر جدید، ابتدا یک کاربر را حذف کنید یا ظرفیت لایسنس را افزایش دهید.")
+        reseller = con.execute(
+            "SELECT * FROM users WHERE id=? AND role='reseller' AND active=1",
+            (user["id"],),
+        ).fetchone()
+        allocated = reseller_allocated(con, user["id"])
+        if not reseller or allocated + payload.quota_gb > reseller["quota_gb"]:
+            con.rollback()
+            raise HTTPException(400, f"سهمیه کافی نیست. سهمیه آزاد شما {max((reseller['quota_gb'] if reseller else 0)-allocated,0)} گیگابایت است.")
+        slug = re.sub(r"[^A-Za-z0-9_.-]", "_", payload.label).strip("._-") or "client"
+        email = f"r{user['id']}_{slug[:32]}_{uuid.uuid4().hex[:6]}"
+        cur = con.execute(
+            "INSERT INTO managed_clients(reseller_id,email,client_label,inbound_id,inbound_remark,quota_gb,inbound_ids_json,flow,sub_id,expiry_time,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?, 'creating',?,?)",
+            (
+                user["id"], email, payload.label, first_inbound_id, combined_remark,
+                payload.quota_gb, json.dumps(inbound_ids, separators=(",", ":")),
+                flow, sub_id, expiry_ms, now_iso(), now_iso(),
+            ),
+        )
+        local_id = cur.lastrowid
+        con.commit()
+
+    client_data = {
+        "email": email, "subId": sub_id, "totalGB": payload.quota_gb * GB,
+        "expiryTime": expiry_ms, "tgId": 0, "limitIp": 0, "limitHwid": 0,
+        "enable": True,
+        "comment": f"Created by Xray Reseller ({user['username']})",
+    }
+    if flow:
+        client_data["flow"] = flow
+    body = {"client": client_data, "inboundIds": inbound_ids}
+    try:
+        await remote_request("POST", "clients/add", json_body=body)
+    except HTTPException as exc:
+        # Do not free reserved quota on timeout: the remote operation may have completed.
+        with db() as con:
+            if exc.status_code in (400, 401, 403, 404, 409):
+                con.execute("DELETE FROM managed_clients WHERE id=?", (local_id,))
+            else:
+                con.execute(
+                    "UPDATE managed_clients SET status='needs_review',updated_at=? WHERE id=?",
+                    (now_iso(), local_id),
+                )
+            con.commit()
+        raise
+
+    with db() as con:
+        con.execute("UPDATE managed_clients SET status='active',updated_at=? WHERE id=?", (now_iso(), local_id))
+        con.commit()
+    add_audit(
+        user["id"], "client_created", email,
+        f"{payload.quota_gb} GB / inbounds {','.join(map(str, inbound_ids))}; duration={payload.duration_days}d; delayed_start={payload.start_after_first_use}; flow={flow or 'none'}",
+    )
+    return {
+        "success": True, "message": "کاربر با موفقیت در سرور اصلی ایجاد شد.",
+        "email": email, "quota_gb": payload.quota_gb, "inbound_ids": inbound_ids,
+        "duration_days": payload.duration_days,
+        "start_after_first_use": payload.start_after_first_use,
+        "flow": flow, "subscription_url": get_subscription_url(sub_id),
+    }
+
+
+'''
+backend = backend[:start] + new_endpoint + backend[end:]
+
+expiry_old = "  const expiry=c.expiry_time?esc(new Date(c.expiry_time).toLocaleString('fa-IR')):'بدون انقضا';"
+expiry_new = "  const expiry=Number(c.expiry_time)<0?'شروع پس از اولین استفاده · '+Math.round(Math.abs(Number(c.expiry_time))/86400000)+' روز':c.expiry_time?esc(new Date(c.expiry_time).toLocaleString('fa-IR')):'بدون انقضا';"
+frontend = replace_once(frontend, expiry_old, expiry_new, "delayed-start expiry display")
+
+dollar = chr(36)
+inbound_id_old = dollar + "{fmt(c.inbound_id)}"
+inbound_id_new = dollar + "{(c.inbound_ids||[c.inbound_id]).map(fmt).join(', ')}"
+if inbound_id_old in frontend:
+    frontend = frontend.replace(inbound_id_old, inbound_id_new, 1)
+elif inbound_id_new not in frontend:
+    raise SystemExit("Could not find inbound ID display expression.")
+
+start = frontend.find("function openCreateClient(inbounds){")
+end = frontend.find("async function openShare(id){", start)
+if start < 0 or end < 0:
+    raise SystemExit("Could not find frontend create-client form.")
+new_form = r'''function openCreateClient(inbounds){
+  if(!inbounds.length){toast('در حال حاضر هیچ Inbound مجازی برای شما فعال نشده است.','error');return;}
+  const defaultInbound=inbounds.find(i=>String(i.remark).toLowerCase()==='in-2052-tcp')||inbounds[0];
+  const options=inbounds.map(i=>'<label style="display:flex;align-items:center;gap:9px;padding:7px 4px;font-size:13px;border-bottom:1px solid #edf1f6"><input type="checkbox" name="inbound_ids" value="'+i.id+'" '+(defaultInbound&&i.id===defaultInbound.id?'checked':'')+' /><span><b>'+esc(i.remark)+'</b><span class="mini"> · '+esc(i.protocol)+' · '+esc(i.port)+' · ID '+fmt(i.id)+'</span></span></label>').join('');
+  const back=document.createElement('div');back.className='modal-back';
+  back.innerHTML='<form class="modal" id="create-client-form">'+
+    '<h3>ساخت کاربر Xray</h3>'+
+    '<div class="notice">کاربر با یک شناسه ساخته می‌شود و می‌تواند هم‌زمان روی چند Inbound فعال باشد. حجم از سهمیه شما رزرو می‌شود.</div>'+
+    '<div class="field"><label>شناسه کاربر (فقط حروف انگلیسی، عدد، نقطه، خط تیره)</label><input name="label" required minlength="2" maxlength="48" pattern="[A-Za-z0-9_.-]+" placeholder="customer01" /></div>'+
+    '<div class="field" style="margin-top:12px"><label>Inboundها (امکان انتخاب هم‌زمان چند مورد)</label><div style="border:1px solid #dce3ed;border-radius:9px;padding:8px;max-height:190px;overflow:auto">'+options+'</div></div>'+
+    '<div class="form-grid" style="margin-top:12px">'+
+    '<div class="field"><label>حجم سرویس (GB)</label><input name="quota_gb" type="number" min="1" max="100000" step="1" required value="5" /></div>'+
+    '<div class="field"><label>Duration (days)</label><input name="duration_days" type="number" min="0" max="36500" step="1" value="0" /><span class="mini">۰ یعنی بدون محدودیت زمانی</span></div></div>'+
+    '<label style="display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13px"><input type="checkbox" name="start_after_first_use" checked /> Start After First Use (شروع اعتبار پس از اولین استفاده)</label>'+
+    '<div class="field" style="margin-top:14px"><label>Flow</label><select name="flow"><option value="">None</option><option value="xtls-rprx-vision">xtls-rprx-vision</option><option value="xtls-rprx-vision-udp443">xtls-rprx-vision-udp443</option></select><span class="mini">Flow فقط برای Inboundهای VLESS قابل استفاده است.</span></div>'+
+    '<p class="hint">اگر Start After First Use فعال باشد، مدت اعتبار پس از اولین ترافیک واقعی شروع می‌شود. در غیر این صورت، از زمان ساخت کاربر محاسبه می‌شود.</p>'+
+    '<div class="modal-foot"><button class="btn btn-primary" type="submit">ساخت کاربر در سرور</button><button class="btn btn-ghost" type="button" id="cancel-modal">انصراف</button></div><div id="modal-message"></div></form>';
+  document.body.appendChild(back);
+  back.querySelector('#cancel-modal').onclick=()=>back.remove();
+  back.addEventListener('click',e=>{if(e.target===back)back.remove();});
+  const form=back.querySelector('#create-client-form');
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();
+    const f=new FormData(form);
+    const inboundIds=[...form.querySelectorAll('input[name="inbound_ids"]:checked')].map(x=>Number(x.value));
+    if(!inboundIds.length){back.querySelector('#modal-message').innerHTML='<div class="notice error">حداقل یک Inbound انتخاب کنید.</div>';return;}
+    const durationDays=Number(f.get('duration_days')||0), quotaGb=Number(f.get('quota_gb'));
+    if(!Number.isInteger(durationDays)||durationDays<0||durationDays>36500){back.querySelector('#modal-message').innerHTML='<div class="notice error">مدت اعتبار باید عدد صحیح بین ۰ تا ۳۶۵۰۰ روز باشد.</div>';return;}
+    if(!Number.isInteger(quotaGb)||quotaGb<1||quotaGb>100000){back.querySelector('#modal-message').innerHTML='<div class="notice error">حجم باید عدد صحیح بین ۱ تا ۱۰۰۰۰۰ گیگابایت باشد.</div>';return;}
+    const payload={label:f.get('label'),inbound_ids:inboundIds,quota_gb:quotaGb,duration_days:durationDays,start_after_first_use:f.get('start_after_first_use')==='on',flow:f.get('flow')||''};
+    const btn=form.querySelector('[type=submit]');btn.disabled=true;btn.textContent='در حال ساخت...';
+    try{
+      const result=await api('/api/clients',{method:'POST',body:payload});
+      back.remove();toast(result.subscription_url?'کاربر ساخته شد؛ لینک اشتراک آماده است.':'کاربر ساخته شد. برای لینک، آدرس پایه اشتراک را مدیر تنظیم کند.');clientsPage();
+    }catch(err){
+      back.querySelector('#modal-message').innerHTML='<div class="notice error">'+esc(err.message)+'</div>';
+      btn.disabled=false;btn.textContent='ساخت کاربر در سرور';
+    }
+  });
+}
+'''
+frontend = frontend[:start] + new_form + frontend[end:]
+
+ast.parse(backend, filename=str(backend_path))
+backend_path.write_text(backend, encoding="utf-8")
+frontend_path.write_text(frontend, encoding="utf-8")
+manifest = manifest_path.read_text(encoding="utf-8")
+for path in (backend_path, frontend_path):
+    rel = "./" + path.relative_to(package_dir).as_posix()
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    pattern = rf"^[0-9a-f]{{64}}  {re.escape(rel)}$"
+    manifest, count = re.subn(pattern, f"{digest}  {rel}", manifest, flags=re.MULTILINE)
+    if count != 1:
+        raise SystemExit(f"Expected exactly one checksum entry for {rel}, found {count}.")
+manifest_path.write_text(manifest, encoding="utf-8")
+PY_CLIENT_OPTIONS
+
+  ( cd "$PACKAGE_DIR" && sha256sum --check SHA256SUMS.txt ) || fail "Package integrity failed after client-options patch."
+  if command -v node >/dev/null 2>&1; then
+    node --check "$frontend_path" || fail "Reseller frontend syntax validation failed."
+  fi
+  printf 'Multi-inbound, duration, first-use and Flow options patched; package checksums re-verified.\\n'
+}
